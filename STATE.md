@@ -8,11 +8,10 @@
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
-| 2026-11-11 | 1a1c9eaf5d9d2a4d | Reply ACK (channel test) | — |
 | 2026-11-11 | 1a1c9f297829407c | Create repos nyc311-sla-watch + de-lead-ops; A=private / B=public | A (private; report committed instead of Pages) |
 
 ## Decisions from Asal
-(none yet)
+- 2026-11-11 10:06 UTC: replied ACK from asaldhungana18@gmail.com → email channel verified both ways (runner sends from asalsharma68@gmail.com).
 
 ## Projects
 | # | Project | State |
