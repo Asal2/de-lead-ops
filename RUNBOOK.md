@@ -1,0 +1,28 @@
+# RUNBOOK — scheduled work session
+
+This file supersedes the scheduled task prompt. Keep it short and current.
+
+1. Read STATE.md. If status is `paused`, only look for a RESUME reply in Gmail, then stop.
+2. Gmail `subject:DE-Lead newer_than:7d`, read threads with get_thread. A message that does
+   not end with "— DE-Lead runner" is Asal's. Apply answers; log them under
+   "Decisions from Asal"; remove the answered question from "Open questions".
+3. Attach (add_repo, push) and clone the current project repo. Read docs/STATUS.md.
+4. Ship one focused, substantive increment toward the next milestone. Project workflow:
+   plan → architecture → agent review (reliability, unnecessary complexity, cost) →
+   build in increments → docs + fresh-checkout verification against completion criteria.
+5. Before push: `git clone` the exact commit into /tmp and run
+   `make lint typecheck test-unit test-integration` there. Green → push → `gh run watch` CI.
+6. After every push email asaldhungana18@gmail.com:
+   `[DE-Lead] <project>: pushed <sha7> — <summary>` with what changed, test counts, CI result,
+   https://github.com/Asal2/<repo>/commit/<sha>.
+7. Need input → `[DE-Lead][Needs input] <project>: <question>` with lettered options,
+   recommendation first, direct links. Add to Open questions with thread id. Keep working on
+   anything not blocked.
+8. Append to journal/<YYYY-MM-DD New York>.md: time, project, shipped (links), tests,
+   errors + resolution/open, next milestone. Update STATE.md and the project's STATUS.md.
+   Commit + push this repo.
+9. Project complete (all criteria verified from fresh checkout) → mark complete, plan the
+   next project under projects/<name>/, email a one-tap repo creation link.
+
+Hard rules: $0 extra spend; never change visibility, delete, or force-push main; no secrets
+in code/logs/emails; live data only via GitHub Actions. Sign every email "— DE-Lead runner".
