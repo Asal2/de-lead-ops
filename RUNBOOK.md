@@ -24,5 +24,13 @@ This file supersedes the scheduled task prompt. Keep it short and current.
 9. Project complete (all criteria verified from fresh checkout) → mark complete, plan the
    next project under projects/<name>/, email a one-tap repo creation link.
 
+GitHub from this workspace: GraphQL is blocked, so `gh workflow run` / `gh run watch` /
+`gh run list` fail. Use REST: dispatch with
+`gh api -X POST repos/Asal2/<repo>/actions/workflows/<file>.yml/dispatches -f ref=main`,
+poll `gh api repos/Asal2/<repo>/actions/runs?per_page=5`, read logs via
+`gh api repos/Asal2/<repo>/actions/jobs/<job_id>/logs`. Artifact downloads are blocked:
+print results to job logs / $GITHUB_STEP_SUMMARY. New repos must be added to the Claude
+GitHub App by Asal before pushes work. Use `mktemp -d` for scratch dirs; never `rm -rf` globs.
+
 Hard rules: $0 extra spend; never change visibility, delete, or force-push main; no secrets
 in code/logs/emails; live data only via GitHub Actions. Sign every email "— DE-Lead runner".

@@ -8,9 +8,9 @@
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
-| 2026-11-11 | 1a1c9f297829407c | A=keep private / B=Asal makes it public (Pages) | A (private; report committed instead of Pages) |
 
 ## Decisions from Asal
+- 2026-11-11 12:25 ET (thread 1a1cba2436b31078): chose **B** and made nyc311-sla-watch PUBLIC (verified). Publish the report via GitHub Pages in M3; unlimited free Actions minutes. de-lead-ops stays private. Never commit secrets or personal data to the public repo.
 - 2026-11-11 12:11 ET: created both repos (private) and installed the Claude GitHub App → pushes work.
 - 2026-11-11 10:06 UTC: replied ACK from asaldhungana18@gmail.com → email channel verified both ways (runner sends from asalsharma68@gmail.com).
 
