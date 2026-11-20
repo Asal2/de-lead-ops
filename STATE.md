@@ -2,12 +2,13 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M1 done and live-verified (ad2d964); M2 next
-- **Next action:** M2 transforms + close_quality + cohort marts (see project docs/STATUS.md)
+- **Milestone:** M1 done and live-verified (ad2d964); M2a built locally as 92bce12, NOT pushed (no push access since Nov 11); bundle in Gmail
+- **Next action:** once push works: apply the 92bce12 bundle from the [DE-Lead] 2026-11-20 email, verify, push; then M2b degradation mart + DQ suite
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
+| 2026-11-11 | 1a1cbe78c54c8925 | Give the scheduled tasks push access to both repos (new chat on claude.ai) | keep building locally, bundle by email, 1 reminder/day |
 
 ## Decisions from Asal
 - 2026-11-11 12:25 ET (thread 1a1cba2436b31078): chose **B** and made nyc311-sla-watch PUBLIC (verified). Publish the report via GitHub Pages in M3; unlimited free Actions minutes. de-lead-ops stays private. Never commit secrets or personal data to the public repo.
