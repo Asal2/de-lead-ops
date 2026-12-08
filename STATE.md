@@ -2,8 +2,8 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M2 done (M2a 92bce12, M2b f16e8d2, M2c 334b7ad); CI green; M2c live-verified (033bba8). M3 next
-- **Next action:** M3: `sla-watch report` (HTML + CSV + status.json), Pages publish gated on `check` exit 0, daily scheduled workflow (06:17 UTC), release-asset state (upload also on failed check), backfill workflow. Bump actions to Node 24.
+- **Milestone:** M2 done; M3a done 2026-12-08 (08dd640, `sla-watch report`, CI green). M3b next
+- **Next action:** M3b: daily scheduled workflow (06:17 UTC): restore newest release-asset state → extract-load → transform → check → `report --previous <live Pages site>` (`if: always()`, deploy on exit 0 or 3; first deploy `--bootstrap`) → upload state as new release asset (also on failed check). Backfill workflow. Node 24 actions. Then email Asal to enable Pages (Settings → Pages → Source: GitHub Actions).
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
