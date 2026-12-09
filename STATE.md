@@ -2,8 +2,8 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M3a done (08dd640). M3b built 2026-12-08 (fc5e77a, CI green); live bootstrap blocked: SODA times out on > ~14-day windows → M3c
-- **Next action:** M3c sliced extract (see project docs/STATUS.md): plan → review → build → push → dispatch `pipeline.yml` with bootstrap=true (REST: `-F 'inputs[bootstrap]=true'`). Check Pages answer first; if A, the deploy job will succeed on the next run.
+- **Milestone:** M3c done and live-verified 2026-12-08 ET (a13f56b, 8e8aaf8): 90-day bootstrap 987,750 rows in 13 slices; incremental green. Only the Pages deploy fails (not enabled).
+- **Next action:** M4 investigator (plan → review → build). First real case: the live bad_close_rate warn (31.15). Also fix the dq_check log `level` field. Check the Pages answer first; once enabled, the next scheduled run (06:17 UTC) deploys.
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
@@ -32,5 +32,6 @@
 - If push access is missing again: build locally, attach `git bundle` files to the Needs-input thread, one reminder/day (worked Nov 11–Dec 7).
 - Local Python 3.13 has requests, pydantic, pytest, ruff, mypy, pandas; no duckdb; no package installs.
 - 2026-12-08: action repos (actions/*) are outside the session's GitHub scope (403); Pages API path blocked by proxy. Workflow dispatch with inputs via REST works.
-- 2026-12-08: SODA serves ≤ 14-day created_date windows in one keyset scan; 45/90 days time out (60s) with 503s.
+- 2026-12-08: SODA serves ≤ 14-day created_date windows in one keyset scan; 45/90 days time out (60s) with 503s. Fixed by 7-day slices (D48): a 90-day bootstrap takes ~9 min, an incremental ~1 min.
+- 2026-12-08: pipeline runs now take ~10 min (bootstrap) or ~3 min (incremental); the state snapshot is ~159 MB gz, 5 kept.
 - GitHub Models is retired (2026-07-30); no free LLM API from Actions → investigator is deterministic, Claude runner adds triage comments.
