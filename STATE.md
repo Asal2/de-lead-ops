@@ -2,12 +2,13 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M4 investigator done and live-verified 2026-12-09 ET (1f2efa4, ad02dab): live run opened issues #1 bad_close_rate (DOB instant closes), #2 freshness, #3 volume — upstream source not refreshed since 2026-12-08 02:35 UTC. Deploy still fails (Pages not enabled).
-- **Next action:** M5 (delete reconciliation, retention, README, fresh-checkout verification of all criteria): plan → review → build. Each run: confirm the scheduled pipeline ran (06:17 UTC did not fire on 2026-12-09), read open `dq-investigator` issues and diagnose in STATUS.md + email (no GitHub comments unless Asal replies C on 1a259ce709edce9d). Check the Pages answer first.
+- **Milestone:** M5a reconcile + retention done and live-verified 2026-12-09 ET (3cf1dd3, 5678f1f; run 48377982058: 90 days compared, 0 deletes). Source refresh resumed; issues #2/#3 closed by runner, #1 (DOB instant closes) open, watch a week. Deploy still fails (Pages not enabled). **Scheduled runs have never fired.**
+- **Next action:** M5b (README with setup/run/diagram/example output/refusal runbook, then fresh-checkout verification of all criteria). Each run: check Gmail answers first (schedule question 1a25c2343dbfa964, Pages 1a25706f36d3da9b); check whether a `schedule` event run exists (`actions/runs?event=schedule`); if not, dispatch the pipeline yourself so data stays fresh; read open `dq-investigator` issues and diagnose in STATUS.md + email (no comments unless Asal replies C on 1a259ce709edce9d).
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
+| 2026-12-09 | 1a25c2343dbfa964 | Schedule never fires: A Asal edits pipeline.yml once in the web UI (rec.) / B wait / C count runner dispatches as scheduled | Runner dispatches the pipeline each session; criterion 6 stays unmet |
 | 2026-12-09 | 1a259ce709edce9d | Should the runner comment on investigator issues itself? Reply C = yes | Runner diagnoses only in STATUS.md and email |
 | 2026-12-08 | 1a25706f36d3da9b | Enable GitHub Pages (Source: GitHub Actions)? A enable (rec.) / B no site. Optional SODA_APP_TOKEN secret | Keep building; deploy job fails daily until enabled |
 
@@ -36,4 +37,6 @@
 - 2026-12-08: SODA serves ≤ 14-day created_date windows in one keyset scan; 45/90 days time out (60s) with 503s. Fixed by 7-day slices (D48): a 90-day bootstrap takes ~9 min, an incremental ~1 min.
 - 2026-12-08: pipeline runs now take ~10 min (bootstrap) or ~3 min (incremental); the state snapshot is ~159 MB gz, 5 kept.
 - GitHub Models is retired (2026-07-30); no free LLM API from Actions → investigator is deterministic; the runner diagnoses open `dq-investigator` issues in STATUS/email (D57).
-- 2026-12-09: Actions scheduled runs can be skipped (06:17 UTC did not fire); the 12:47 catch-up covers one miss. Pipeline runs now also post issues (job `issues`).
+- 2026-12-09: pipeline.yml scheduled runs have NEVER fired (0 `schedule` events; 06:17 and 12:47 UTC both missed). Suspected cause: workflow only ever pushed via the Claude GitHub App. Pipeline runs also post issues (job `issues`).
+- 2026-12-09: a single Bash call is capped at 2 min; poll Actions in separate calls (sleep ≤ 110).
+- 2026-12-09: SODA accepts `date_trunc_ymd(created_date)` + `count(*)` grouped by day over the 90-day window (12 s). SODA_APP_TOKEN still unset (logged `present: false`).
