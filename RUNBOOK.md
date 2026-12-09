@@ -7,6 +7,9 @@ This file supersedes the scheduled task prompt. Keep it short and current.
    not end with "— DE-Lead runner" is Asal's. Apply answers; log them under
    "Decisions from Asal"; remove the answered question from "Open questions".
 3. Attach (add_repo, push) and clone the current project repo. Read docs/STATUS.md.
+   Check the last pipeline runs (did the schedule fire?) and open `dq-investigator`
+   issues; write a diagnosis into STATUS.md and the email (no GitHub comments unless
+   Asal said yes).
 4. Ship one focused, substantive increment toward the next milestone. Project workflow:
    plan → architecture → agent review (reliability, unnecessary complexity, cost) →
    build in increments → docs + fresh-checkout verification against completion criteria.
@@ -14,7 +17,7 @@ This file supersedes the scheduled task prompt. Keep it short and current.
    `make lint typecheck test-unit test-integration` there. Green → push → `gh run watch` CI.
 6. After every push email asaldhungana18@gmail.com:
    `[DE-Lead] <project>: pushed <sha7> — <summary>` with what changed, test counts, CI result,
-   https://github.com/Asal2/<repo>/commit/<sha>.
+   https://github.com/Asal2/<repo>/commit/<sha> (paste `git rev-parse` output, never type it).
 7. Need input → `[DE-Lead][Needs input] <project>: <question>` with lettered options,
    recommendation first, direct links. Add to Open questions with thread id. Keep working on
    anything not blocked.
