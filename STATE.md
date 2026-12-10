@@ -2,13 +2,12 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M5a reconcile + retention done and live-verified 2026-12-09 ET (3cf1dd3, 5678f1f; run 48377982058: 90 days compared, 0 deletes). Source refresh resumed; issues #2/#3 closed by runner, #1 (DOB instant closes) open, watch a week. Deploy still fails (Pages not enabled). **Scheduled runs have never fired.**
-- **Next action:** M5b (README with setup/run/diagram/example output/refusal runbook, then fresh-checkout verification of all criteria). Each run: check Gmail answers first (schedule question 1a25c2343dbfa964, Pages 1a25706f36d3da9b); check whether a `schedule` event run exists (`actions/runs?event=schedule`); if not, dispatch the pipeline yourself so data stays fresh; read open `dq-investigator` issues and diagnose in STATUS.md + email (no comments unless Asal replies C on 1a259ce709edce9d).
+- **Milestone:** M5b done 2026-12-09 ET (1c9e53a: README, docs/OPERATIONS.md, offline `make demo`; CI green). Criteria 1–5 and 7 met from a fresh checkout; **only criterion 6 open** (3 consecutive green scheduled days). First scheduled run fired 2026-12-09 20:53 UTC (pipeline job green); the workflow stays red only because deploy 404s (Pages not enabled).
+- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b); list `actions/runs?event=schedule` and record each day's pipeline/deploy result and `pipeline_lag_hours` in STATUS.md; re-check issue #1 (close as new normal after ~2026-12-16 if the DOB share stays flat). Do not dispatch the pipeline unless a scheduled day is missed (keep criterion 6 clean). When criterion 6 is met: mark complete, plan project 2 under projects/<name>/, email a repo creation link. Meanwhile only small, tested improvements.
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
-| 2026-12-09 | 1a25c2343dbfa964 | Schedule never fires: A Asal edits pipeline.yml once in the web UI (rec.) / B wait / C count runner dispatches as scheduled | Runner dispatches the pipeline each session; criterion 6 stays unmet |
 | 2026-12-09 | 1a259ce709edce9d | Should the runner comment on investigator issues itself? Reply C = yes | Runner diagnoses only in STATUS.md and email |
 | 2026-12-08 | 1a25706f36d3da9b | Enable GitHub Pages (Source: GitHub Actions)? A enable (rec.) / B no site. Optional SODA_APP_TOKEN secret | Keep building; deploy job fails daily until enabled |
 
@@ -18,6 +17,7 @@
 - 2026-11-11 10:06 UTC: replied ACK from asaldhungana18@gmail.com → email channel verified both ways (runner sends from asalsharma68@gmail.com).
 
 ## Resolved
+- 2026-12-09: schedule question (1a25c2343dbfa964) resolved by itself: first `schedule` event run 48402836327 at 20:53 UTC (cron 06:17 delivered 14 h late). No reply from Asal needed.
 - 2026-12-07: push access restored for the scheduled run (no reply from Asal on thread 1a1cbe78c54c8925; access simply worked). Stranded bundles applied and pushed; Asal told no action is needed.
 
 ## Projects
@@ -32,11 +32,11 @@
 - Runner cannot create repos (sessions bound to configured repos) or make repos public → ask Asal with https://github.com/new?name=<repo>&visibility=private
 - 2026-12-07: when GitHub access is present, `gh repo clone` prints a GraphQL 403 but still clones via git; check `gh api repos/<repo> --jq .permissions` to confirm push.
 - If push access is missing again: build locally, attach `git bundle` files to the Needs-input thread, one reminder/day (worked Nov 11–Dec 7).
-- Local Python 3.13 has requests, pydantic, pytest, ruff, mypy, pandas; no duckdb; no package installs.
+- Local Python 3.13 has requests, pydantic, pytest, ruff, mypy, pandas; no duckdb. 2026-12-09: `make setup` (pip install of the lock) worked from the workspace. Playwright + mmdc available for screenshots/diagram checks.
 - 2026-12-08: action repos (actions/*) are outside the session's GitHub scope (403); Pages API path blocked by proxy. Workflow dispatch with inputs via REST works.
 - 2026-12-08: SODA serves ≤ 14-day created_date windows in one keyset scan; 45/90 days time out (60s) with 503s. Fixed by 7-day slices (D48): a 90-day bootstrap takes ~9 min, an incremental ~1 min.
 - 2026-12-08: pipeline runs now take ~10 min (bootstrap) or ~3 min (incremental); the state snapshot is ~159 MB gz, 5 kept.
 - GitHub Models is retired (2026-07-30); no free LLM API from Actions → investigator is deterministic; the runner diagnoses open `dq-investigator` issues in STATUS/email (D57).
-- 2026-12-09: pipeline.yml scheduled runs have NEVER fired (0 `schedule` events; 06:17 and 12:47 UTC both missed). Suspected cause: workflow only ever pushed via the Claude GitHub App. Pipeline runs also post issues (job `issues`).
+- 2026-12-09: pipeline.yml schedules first fired at 20:53 UTC (06:17 cron, 14 h late) after two misses; expect GitHub delays. Pipeline runs also post issues (job `issues`).
 - 2026-12-09: a single Bash call is capped at 2 min; poll Actions in separate calls (sleep ≤ 110).
 - 2026-12-09: SODA accepts `date_trunc_ymd(created_date)` + `count(*)` grouped by day over the 90-day window (12 s). SODA_APP_TOKEN still unset (logged `present: false`).
