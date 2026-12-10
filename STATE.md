@@ -2,8 +2,8 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M5b done 2026-12-09 ET (1c9e53a: README, docs/OPERATIONS.md, offline `make demo`; CI green). Criteria 1–5 and 7 met from a fresh checkout; **only criterion 6 open** (3 consecutive green scheduled days). First scheduled run fired 2026-12-09 20:53 UTC (pipeline job green); the workflow stays red only because deploy 404s (Pages not enabled).
-- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b); list `actions/runs?event=schedule` and record each day's pipeline/deploy result and `pipeline_lag_hours` in STATUS.md; re-check issue #1 (close as new normal after ~2026-12-16 if the DOB share stays flat). Do not dispatch the pipeline unless a scheduled day is missed (keep criterion 6 clean). When criterion 6 is met: mark complete, plan project 2 under projects/<name>/, email a repo creation link. Meanwhile only small, tested improvements.
+- **Milestone:** M5c done 2026-12-10 ET (254f073: pager confirms slice ends, D67; de95266: `probe` workflow, D66; CI green). Criteria 1–5 and 7 are met. **Criterion 6 restarted:** the 2026-12-10 03:39 UTC scheduled run failed completeness (issue #4). Cause: the source was mid-publish. It fixes itself on the next run. The workflow also stays red because deploy returns 404 (Pages is not enabled).
+- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule` and record each day's pipeline/deploy result and `pipeline_lag_hours` in STATUS.md. On the next scheduled run, confirm completeness passes (look for `soda_page_gap`/`inconsistent read` lines) and close #4. Re-check #1 (close it as the new normal after ~2026-12-16 if it stays flat). Do not dispatch the pipeline unless a scheduled day is missed. To check live API behaviour, dispatch `probe.yml` (inputs.queries JSON) and read the `probe_result` lines. Possible small fix: a red run's snapshot should not suppress the 12:47 catch-up. When criterion 6 is met: mark the project complete, plan project 2 under projects/<name>/, and email a repo creation link.
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
@@ -39,4 +39,5 @@
 - GitHub Models is retired (2026-07-30); no free LLM API from Actions → investigator is deterministic; the runner diagnoses open `dq-investigator` issues in STATUS/email (D57).
 - 2026-12-09: pipeline.yml schedules first fired at 20:53 UTC (06:17 cron, 14 h late) after two misses; expect GitHub delays. Pipeline runs also post issues (job `issues`).
 - 2026-12-09: a single Bash call is capped at 2 min; poll Actions in separate calls (sleep ≤ 110).
+- 2026-12-10: `probe.yml` (workflow_dispatch, input `queries` = JSON list of {$select,$where,$order,$group,$limit}) is the way to ask SODA questions from here. SODA can be inconsistent between page requests for about 1 h after the ~02:30 UTC refresh. The `:id` keyset needs real row ids.
 - 2026-12-09: SODA accepts `date_trunc_ymd(created_date)` + `count(*)` grouped by day over the 90-day window (12 s). SODA_APP_TOKEN still unset (logged `present: false`).
