@@ -2,8 +2,8 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M5f done 2026-12-11 03:00 ET (c5da231, D70: deploy needs a report and skips with a notice while Pages is off; live run 48738779415 concluded success; CI green). Criteria 1–5 and 7 met. **Criterion 6: day 1 of 3** (2026-12-10 cron, run 48664293316). The 12-10 catch-up (48726161463) skipped correctly. Source refresh for 12-11 had not landed at 07:44 UTC → issues #5 freshness, #6 volume (stalled refresh, like #2/#3).
-- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule`; record each run's pipeline/deploy/issues result and `pipeline_lag_hours` in STATUS.md. Day 2 = the 2026-12-11 06:17 cron (~22:30 UTC), day 3 = 2026-12-12: each needs a green `pipeline` job with lag < 26 h. If no green pipeline job for a day has finished ~24 h after its 06:17 cron, dispatch one. Close #5/#6 once the watermark moves past 2026-12-10T02:32Z and checks pass. Re-check #1 (31 pp) and close it as the new normal after ~2026-12-16 if flat. When criterion 6 is met: mark complete, plan project 2 under projects/<name>/, email a repo creation link.
+- **Milestone:** M5g done 2026-12-11 14:20 ET (16723ea, D71: job `keepalive` re-enables pipeline.yml every run so the cron survives 60 days without commits; live-verified in run 48850354409; CI green). Criteria 1–5 and 7 met. **Criterion 6: day 2 of 3** (day 1 = 12-10 cron run 48664293316; day 2 = 12-11 dispatch run 48850354409, green, lag 0 h). The 12-11 source refresh landed (watermark 2026-12-11T02:32:47Z) → #5/#6 closed. Open issues: #1 only (28.31 pp).
+- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule`; record each run's pipeline/deploy/keepalive/issues result and `pipeline_lag_hours` in STATUS.md. Day 3 = 2026-12-12 (06:17 cron, ~22:30 UTC): needs a green `pipeline` job with lag < 26 h; if none has finished by ~2026-12-13 06:00 UTC, dispatch one. A red `keepalive` job (4xx) is a must-fix. Re-check #1 and close it as the new normal after ~2026-12-16 if flat. When criterion 6 is met: mark complete, plan project 2 under projects/<name>/, email a repo creation link.
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
@@ -41,6 +41,7 @@
 - 2026-12-09: a single Bash call is capped at 2 min; poll Actions in separate calls (sleep ≤ 110).
 - 2026-12-10: `probe.yml` (workflow_dispatch, input `queries` = JSON list of {$select,$where,$order,$group,$limit}) is the way to ask SODA questions from here. SODA can be inconsistent between page requests for about 1 h after the ~02:30 UTC refresh. The `:id` keyset needs real row ids.
 - 2026-12-11: GitHub expressions compare mixed types as numbers: a skipped job's null output == '0' is true. Guard outputs with `!= ''`.
+- 2026-12-11: `add_repo` may be missing from the session's tools; the repos are in scope anyway and clone fine. `pip install shellcheck-py actionlint-py` gives local shellcheck/actionlint.
 - 2026-12-11: fresh `git clone` + `checkout <sha>` leaves a detached HEAD; push with `git push origin HEAD:main` after an ancestor check.
 - 2026-12-10: `gh api` prints the error JSON body on stdout as well as `gh: HTTP <code>` on stderr; scripts must not capture stdout of failed calls. GitHub API 500s happen (issues job 22:42 UTC).
 - 2026-12-10: crons arrive 14–15 h late (06:17 cron of 12-10 → 22:37 UTC, 16 h) (the 12:47 cron of 12-09 ran at 03:39 UTC on 12-10). The gate's `SCHEDULE:` env line in the job log tells which cron fired.
