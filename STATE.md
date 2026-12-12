@@ -2,8 +2,8 @@
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
 - **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M5g done 2026-12-11 14:20 ET (16723ea, D71: job `keepalive` re-enables pipeline.yml every run so the cron survives 60 days without commits; live-verified in run 48850354409; CI green). Criteria 1–5 and 7 met. **Criterion 6: day 2 of 3** (day 1 = 12-10 cron run 48664293316; day 2 = 12-11 dispatch run 48850354409, green, lag 0 h). The 12-11 source refresh landed (watermark 2026-12-11T02:32:47Z) → #5/#6 closed. Open issues: #1 only (28.31 pp).
-- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule`; record each run's pipeline/deploy/keepalive/issues result and `pipeline_lag_hours` in STATUS.md. Day 3 = 2026-12-12 (06:17 cron, ~22:30 UTC): needs a green `pipeline` job with lag < 26 h; if none has finished by ~2026-12-13 06:00 UTC, dispatch one. A red `keepalive` job (4xx) is a must-fix. Re-check #1 and close it as the new normal after ~2026-12-16 if flat. When criterion 6 is met: mark complete, plan project 2 under projects/<name>/, email a repo creation link.
+- **Milestone:** M5g done (16723ea, D71). Criteria 1–5 and 7 met. **Criterion 6: day 2 of 3, confirmed** (day 1 = 12-10 cron run 48664293316; day 2 = 12-11 dispatch run 48850354409 + 12-11 06:17 cron run 48897824903 at 23:26 UTC, both green, lag 0 h). Open issues: #1 only (28.31 pp, flat). STATUS pushed ded3625 (CI green).
+- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule`; record results and `pipeline_lag_hours` in STATUS.md. Day 3 = 2026-12-12 (06:17 cron, ~23:00 UTC): needs a green `pipeline` job with lag < 26 h; if none has finished by ~2026-12-13 06:00 UTC, dispatch one. A red `keepalive` job is a must-fix. Re-check #1; close as the new normal after ~2026-12-16 if flat. When criterion 6 is met: mark complete; project 2 **citibike-flow** design v2 is already reviewed (de-lead-ops/projects/citibike-flow/DESIGN.md + DECISIONS.md P1–P29). Email `[DE-Lead][Needs input] citibike-flow: create the repo` with https://github.com/new?name=citibike-flow&visibility=public (public = unlimited Actions minutes, as decided for P1), the Claude GitHub App reminder, and a design summary. Then start M0 (probe.yml) once the repo exists.
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
@@ -23,7 +23,8 @@
 ## Projects
 | # | Project | State |
 |---|---|---|
-| 1 | nyc311-sla-watch | in progress |
+| 1 | nyc311-sla-watch | in progress (criterion 6 day 2/3) |
+| 2 | citibike-flow | design v2 reviewed 2026-12-11; repo not created |
 
 ## Environment facts (verified 2026-11-11)
 - New project repos must be added to the Claude GitHub App (github.com/settings/installations → Claude → Configure) before pushes work.
