@@ -24,3 +24,12 @@ checksum, and a duplicate `ride_id` must fail the build.
 The dev workspace never downloads real data. `probe.yml` (Actions → probe → Run
 workflow) prints the listing for a window, inspects one month's zip and reports the
 share of trips whose station id matches a GBFS `short_name`.
+
+## Discover (M1a)
+
+`python -m citibike_flow.discover --latest 3 --baseline 2019-10 --manifest manifest.json
+--out plan.json` lists the bucket, picks the window and diffs it against the manifest on
+the `data` branch. `plan.json` says per month `new / unchanged / changed / held / vanished
+/ dropped`, lists each zip to download once, and sets `rebuild=true|false` in
+`$GITHUB_OUTPUT`. Exit 0 ok, 1 error, 3 blocked (a vanished or held month keeps its
+outputs and needs a look). See DECISIONS P35–P44.

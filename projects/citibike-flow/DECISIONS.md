@@ -49,3 +49,22 @@ reviewed by one agent for reliability, complexity and cost (8 findings, no cost 
 | P32 | Duplicate and NULL `ride_id` counts and the station match shares are measured once over all current-era chunks of the month, for start and end stations, with NULL share and the top 20 unmatched ids. | review #2, #3 | Cross-chunk duplicates are the real risk; a first-chunk, start-only share could set P6 wrong. |
 | P33 | Zips stream to disk (`http.get_to_file`); a body dropped mid-transfer (`IncompleteRead`, `ConnectionError`) is retried like a timeout. | review #5 | Monthly zips are 1 GB+. |
 | P34 | Rejected for now: pinning actions by SHA and checksum-verifying actionlint (same as project 1; revisit with a Dependabot config), and trimming `log.py` (reused verbatim from project 1, already tested). | review #7, #8 | Low risk on a public repo with `contents: read`; consistency across projects. |
+
+## M1a discover + manifest diff review (2026-12-12)
+
+`skeleton/src/citibike_flow/discover.py` (built ahead of the repo, like M0) was reviewed by
+one agent for reliability, complexity and cost in two rounds: 10 findings, then 6 on the
+fixes. Everything was taken except where noted.
+
+| # | Decision | Source | Reasoning |
+|---|---|---|---|
+| P35 | Month statuses: `new`, `unchanged`, `changed`, `held`, `vanished`, `dropped`. `revised` and `relocated` are merged into `changed`. Publish applies one rule to every changed month that has previous rows: hold if rows drop more than 5 % (P16), else republish only if the content checksum changed (P9). | review 1 #5 | Both statuses rebuilt anyway, and a relocated month can lose rows too. |
+| P36 | The manifest stores per-month `held` sources. A listing equal to `held` reads as `held`, not `changed`. Publish commits the manifest even when no outputs changed. `manifest_months(plan, new_holds)` sets `held` and clears it, so publish doesn't hand-write it. | review 1 #1, review 2 #4 | Otherwise a hold either loops a 3 GB rebuild daily or is silently forgotten. |
+| P37 | A `vanished` month blocks the whole run. A listing with no trip file for any window month is an error. Both are shown as `::warning::`/`::error::` annotations. | review 1 #2, #3 | Under P1 there is no copy to rebuild a vanished month from, and an empty listing must not go green. |
+| P38 | A month's monthly keys must be one naming family (`.zip` vs `.csv.zip`, chunked vs not) with chunks numbered `_1.._n`. Otherwise it is an error. Chunk gaps inside yearly bundles are not checked (rare; the zip CRC + row checks still apply). | review 1 #4, review 2 (low) | A rename or half-finished upload would double rows or publish a partial month. |
+| P39 | A missing manifest is an error unless `--first-run` is passed. `--first-run` and `--release-holds` are `workflow_dispatch` inputs only. A bad manifest fails before any fetch. | review 1 #6, review 2 (low) | A quietly failed fetch from `data` must not trigger a daily full republish. |
+| P40 | Last-Modified is normalized to `YYYY-MM-DDTHH:MM:SS.mmmZ` (UTC) on both sides. Manifest entries are type-checked (`bool("false")` trap) and every defect is a ValueError. | review 1 #9 | A format drift would read as a revision of every month. |
+| P41 | `plan.json` lists each source key once with the months it serves (`downloads`). | review 1 #8 (cost) | A bundled year must be downloaded once per run, not once per month. |
+| P42 | `--latest N` = N consecutive calendar months ending at the newest month that has a monthly file, plus `--baseline`. Older months resolve through `files_for_month` (yearly fallback). A month with no source is an error. | review 1 #7, review 2 #1 | A date-driven window goes red every month until the source posts. "Newest N with a monthly file" would skip a bundled year. |
+| P43 | A `held` month blocks the run just like `vanished`. `--release-holds` is written into `plan.json` (`released_holds`), so publish skips the P16 re-hold for those months. | review 2 #2, #3 | The bucket holds only the refused content, so a rebuild triggered elsewhere would use it. A release that re-holds costs a full rebuild for nothing. |
+| P44 | Exit codes: 0 ok, 1 errors, 3 blocked (vanished/held). Both non-zero codes turn the scheduled run red, so the runner's email reports stale outputs. | review 2 #5 | A green blocked run could hide stale data for weeks. |
