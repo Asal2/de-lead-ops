@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "citibike-flow"
+version = "0.1.0"
+description = "Station flow and imbalance marts from Citi Bike trip files and GBFS"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "duckdb",
+  "dbt-core",
+  "dbt-duckdb",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "mypy"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S608"]
+"src/citibike_flow/checksum.py" = ["S608"]
+"src/citibike_flow/probe.py" = ["S608"]
+"src/citibike_flow/s3list.py" = ["S314"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+ignore_missing_imports = true

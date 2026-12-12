@@ -1,0 +1,10 @@
+# No secrets: a local DuckDB file. Limits per P14 so a month fits a standard runner.
+citibike_flow:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('CBF_DUCKDB_PATH', 'warehouse.duckdb') }}"
+      threads: 2
+      settings:
+        memory_limit: "4GB"

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>tripdata</Name><Prefix></Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>
+<Contents><Key>202510-citibike-tripdata.csv.zip</Key><LastModified>2025-11-05T15:00:00.000Z</LastModified><ETag>&quot;e5&quot;</ETag><Size>2100</Size><StorageClass>STANDARD</StorageClass></Contents>
+</ListBucketResult>

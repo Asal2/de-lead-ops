@@ -1,0 +1,5 @@
+{"last_updated": 1765500000, "ttl": 5, "version": "2.3", "data": {"stations": [
+ {"station_id": "66db237e-0aca-11e7-82f6-3863bb44ef7c", "short_name": "5000.00", "name": "Station 0", "lat": 40.7, "lon": -73.9, "capacity": 31},
+ {"station_id": "66db269c-0aca-11e7-82f6-3863bb44ef7c", "short_name": "5001.01", "name": "Station 1", "lat": 40.71, "lon": -73.91, "capacity": 19},
+ {"station_id": "no-short-name", "name": "Depot", "lat": 40.72, "lon": -73.92, "capacity": 0}
+]}}

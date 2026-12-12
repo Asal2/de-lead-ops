@@ -1,0 +1,14 @@
+name: citibike_flow
+version: "0.1.0"
+config-version: 2
+profile: citibike_flow
+model-paths: ["models"]
+target-path: "{{ env_var('CBF_DBT_TARGET', 'target') }}"
+log-path: "{{ env_var('CBF_DBT_LOGS', 'logs') }}"
+vars:
+  # Glob of staged trip Parquet (one file per month); set by the pipeline / tests.
+  staged_trips_glob: "{{ env_var('CBF_STAGED_TRIPS', 'staged/month=*/*.parquet') }}"
+models:
+  citibike_flow:
+    staging:
+      +materialized: view

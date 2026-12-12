@@ -1,0 +1,41 @@
+name: probe
+
+# M0 source probe (DESIGN §2): S3 listing for the window, one month's zip (chunks,
+# headers, rows, duplicate ride_ids, timestamp format) and the GBFS short_name match
+# share. Read-only: results go to the job log and step summary, nothing is stored.
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: "Comma list of YYYY-MM (window + 2019 baseline), e.g. 2025-09,2025-10,2025-11,2019-10"
+        required: true
+      inspect:
+        description: "YYYY-MM to download and inspect (default: latest month with a monthly file)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MONTHS: ${{ inputs.months }}
+      INSPECT: ${{ inputs.inspect }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: make setup
+      # Inputs reach the program only through env vars, never the shell script text.
+      - run: |
+          if [ -n "$INSPECT" ]; then
+            python -m citibike_flow.probe --months "$MONTHS" --inspect "$INSPECT"
+          else
+            python -m citibike_flow.probe --months "$MONTHS"
+          fi

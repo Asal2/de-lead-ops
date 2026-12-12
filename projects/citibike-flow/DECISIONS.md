@@ -36,3 +36,16 @@ exists, this file moves to `docs/DECISIONS.md`.
 | P27 | `dbt docs generate` output is published with the outputs as the lineage page. | C17 (COULD, taken) | Cheap and shows the dbt story. |
 | P28 | Rejected: R20's "count an e-bike trip with a known start and no end as a departure only". | R20 | Too few rows to matter. Revisit if the probe shows a large share. |
 | P29 | No agentic AI component. A failure is explained by the reconciliation numbers and dbt test results in `status.json`. The scheduled runner diagnoses red runs in its email, as in project 1. | v1 | No free LLM API from Actions (project 1 D57). Adding one would be ceremony. |
+
+## M0 skeleton review (2026-12-12)
+
+The staged M0 skeleton (`skeleton/`, pushed as the first commit once the repo exists) was
+reviewed by one agent for reliability, complexity and cost (8 findings, no cost risk).
+
+| # | Decision | Source | Reasoning |
+|---|---|---|---|
+| P30 | dbt on Python 3.13 confirmed: dbt-core 1.12.8 + dbt-duckdb 1.11.1 + duckdb 2.0.1 install and `dbt build` runs (fixture test). Lock: 71 hashed pins; installed env ~277 MB. `setuptools` is locked and the editable install uses `--no-build-isolation`, so setup is hash-checked end to end. | M0, review #7 | M0 exit question; an unhashed build backend was the only unverified download. |
+| P31 | The probe inspects the latest month that has a monthly file by default (never the yearly legacy bundle), and exits 1 on size mismatch, CRC failure, unknown header, a missing month or no current-era chunk. Month inputs are validated. | review #1, #4, #6 | The documented input lists the 2019 baseline last; the old default would have produced no P6 number on a green run. |
+| P32 | Duplicate and NULL `ride_id` counts and the station match shares are measured once over all current-era chunks of the month, for start and end stations, with NULL share and the top 20 unmatched ids. | review #2, #3 | Cross-chunk duplicates are the real risk; a first-chunk, start-only share could set P6 wrong. |
+| P33 | Zips stream to disk (`http.get_to_file`); a body dropped mid-transfer (`IncompleteRead`, `ConnectionError`) is retried like a timeout. | review #5 | Monthly zips are 1 GB+. |
+| P34 | Rejected for now: pinning actions by SHA and checksum-verifying actionlint (same as project 1; revisit with a Dependabot config), and trimming `log.py` (reused verbatim from project 1, already tested). | review #7, #8 | Low risk on a public repo with `contents: read`; consistency across projects. |
