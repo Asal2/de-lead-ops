@@ -5,7 +5,7 @@ files and a daily GBFS station snapshot, with a slowly changing station dimensio
 (SCD2). Python 3.13, DuckDB, dbt-core + dbt-duckdb, GitHub Actions. Design and decision
 record: `docs/DESIGN.md`, `docs/DECISIONS.md`.
 
-**Status: M0** (skeleton, hashed lock, CI, source probe). See `docs/STATUS.md`.
+**Status: M1b** (skeleton, lock, CI and probe staged; discover and stage built on fixtures). See `docs/STATUS.md`.
 
 ## Quick start
 
@@ -33,3 +33,16 @@ the `data` branch. `plan.json` says per month `new / unchanged / changed / held 
 / dropped`, lists each zip to download once, and sets `rebuild=true|false` in
 `$GITHUB_OUTPUT`. Exit 0 ok, 1 error, 3 blocked (a vanished or held month keeps its
 outputs and needs a look). See DECISIONS P35–P44.
+
+## Stage (M1b)
+
+`python -m citibike_flow.stage --plan plan.json --out staged --report stage_report.json`
+downloads each zip in the plan once and checks its byte count against the listing and its
+CRC. It then reads each month's chunk CSVs by column name, casts them with counted
+failures, and dedupes `ride_id`. The result is `staged/month=YYYY-MM/trips.parquet`.
+`stage_report.json` reconciles every month (`file_rows = staged_rows + null_ride_id +
+exact_duplicates + conflict_duplicates`) and carries a content checksum.
+
+A failed run (short download, bad CRC, unknown header, unparseable timestamps) exits 1. It
+leaves the previous `staged/` as it was and writes no report. For now, only the current
+(2021-02 on) schema is mapped. See DECISIONS P45–P51.

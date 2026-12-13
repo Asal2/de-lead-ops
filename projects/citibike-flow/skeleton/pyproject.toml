@@ -35,6 +35,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 "tests/**" = ["S101", "S105", "S608"]
 "src/citibike_flow/checksum.py" = ["S608"]
 "src/citibike_flow/probe.py" = ["S608"]
+"src/citibike_flow/stage.py" = ["S608"]
 "src/citibike_flow/s3list.py" = ["S314"]
 
 [tool.mypy]

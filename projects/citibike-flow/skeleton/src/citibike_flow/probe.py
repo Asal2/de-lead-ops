@@ -146,7 +146,8 @@ def _match(con: duckdb.DuckDBPyConnection, col: str, n: int) -> dict[str, Any]:
 
 
 def _scalar(con: duckdb.DuckDBPyConnection, sql: str) -> int:
-    row = con.execute(sql).fetchone()
+    rows = con.execute(sql).fetchall()
+    row = rows[0] if rows else None
     return int(row[0]) if row else 0
 
 

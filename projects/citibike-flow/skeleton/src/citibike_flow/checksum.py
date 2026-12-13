@@ -18,12 +18,15 @@ def content_checksum(con: duckdb.DuckDBPyConnection, relation: str) -> tuple[int
     """Return (row_count, hex digest) for `relation` (a table or view name)."""
     if not _IDENT.match(relation):
         raise ValueError(f"not a plain relation name: {relation!r}")
-    row = con.execute(
+    # fetchall, not fetchone: DuckDB 2 refuses further work on a connection that still
+    # holds an unfinished result, and callers keep using `con` after this.
+    rows = con.execute(
         f"""
         SELECT count(*), coalesce(sum(hash(t::VARCHAR)::HUGEINT), 0)
         FROM (SELECT * FROM {relation}) AS t
         """
-    ).fetchone()
-    if row is None:  # pragma: no cover - aggregate always returns a row
+    ).fetchall()
+    if len(rows) != 1:  # pragma: no cover - aggregate always returns a row
         raise RuntimeError("checksum query returned nothing")
+    row = rows[0]
     return int(row[0]), format(int(row[1]) % (1 << 128), "032x")
