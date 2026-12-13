@@ -1,13 +1,14 @@
 # DE-Lead runner state
 
 - **Status:** active (reply PAUSE to any [DE-Lead] email to pause)
-- **Current project:** nyc311-sla-watch — https://github.com/Asal2/nyc311-sla-watch
-- **Milestone:** M5g done (16723ea, D71). Criteria 1–5 and 7 met. **Criterion 6: day 2 of 3, confirmed** (day 1 = 12-10 cron run 48664293316; day 2 = 12-11 dispatch run 48850354409 + 12-11 06:17 cron run 48897824903 at 23:26 UTC, both green, lag 0 h). Open issues: #1 only (28.31 pp, flat). STATUS pushed c48f99c (CI green). 12-11 catch-up (run 48940024755, 06:09 UTC 12-12) skipped correctly.
-- **Next action:** each run: check Gmail (Pages 1a25706f36d3da9b). List `actions/runs?event=schedule`; record results and `pipeline_lag_hours` in STATUS.md. Day 3 = 2026-12-12 (06:17 cron, ~23:00 UTC): needs a green `pipeline` job with lag < 26 h; if none has finished by ~2026-12-13 06:00 UTC, dispatch one. A red `keepalive` job is a must-fix. Re-check #1; close as the new normal after ~2026-12-16 if flat. When criterion 6 is met: mark complete; project 2 **citibike-flow** design v2 is already reviewed (de-lead-ops/projects/citibike-flow/DESIGN.md + DECISIONS.md P1–P29). Email `[DE-Lead][Needs input] citibike-flow: create the repo` with https://github.com/new?name=citibike-flow&visibility=public (public = unlimited Actions minutes, as decided for P1), the Claude GitHub App reminder, a design summary, **and the access step: this scheduled task's GitHub scope is fixed (de-lead-ops + nyc311-sla-watch only; a run can't add repos, 403 on 2026-12-12). Asal must, in a new claude.ai chat, ask Claude to add all three repos and replace this scheduled task with one created there.** Then start M0 once the repo exists: the M0 skeleton is already built, reviewed (P30–P34) and tested in de-lead-ops/projects/citibike-flow/skeleton/ (33 tests) — plus **M1a discover** (P35–P44, 2026-12-12 13:37 ET; 68 unit + 20 integration). First push = copy skeleton/ + move DESIGN.md/DECISIONS.md into docs/, verify from a fresh clone, push, CI, then dispatch probe.yml with months=2025-09,2025-10,2025-11,2019-10 and record findings (sets the P6 threshold).
+- **Current project:** citibike-flow (project 2), blocked on repo creation and access (Gmail 1a26ce639692fb78). Project 1 nyc311-sla-watch is **complete** (2026-12-12) and in maintenance.
+- **Milestone:** project 1: all 7 criteria met. Criterion 6 day 3 = 12-12 cron run 49032351970 (green, lag 0 h). Fresh clone verified; last pushes a2acd66 (D72) + b4c1d69, CI green. Open issues: #1 only (27.21 pp, flat). #7 closed after D72 was live-verified (run 49047684258). Project 2: M0 skeleton + M1a discover staged and reviewed in projects/citibike-flow/skeleton/ (68 unit + 20 integration).
+- **Next action:** each run: check Gmail for a reply on 1a26ce639692fb78. Maintenance for nyc311: list `actions/runs?event=schedule`, check that the daily cron fired and that `keepalive` + `pipeline` are green, and record it in nyc311 STATUS.md only when something changes. Re-check #1 and close it as the new normal after ~2026-12-16 if flat. Until Asal answers (default C): build citibike-flow **M1b** in the staged skeleton (verified download + CRC, chunk load, dedupe, staged Parquet, P16 hold in publish). Era mapping waits on the probe. Once the repo exists **and** the task can reach it: copy skeleton/, move DESIGN.md/DECISIONS.md into docs/, verify from a fresh clone, push, CI, then dispatch probe.yml with months=2025-09,2025-10,2025-11,2019-10 and record the findings (they set the P6 threshold).
 
 ## Open questions
 | Asked | Gmail thread | Question | Default if unanswered |
 |---|---|---|---|
+| 2026-12-12 | 1a26ce639692fb78 | citibike-flow: A create public repo + add to Claude App + new scheduled task with all 3 repos (rec.) / B private / C hold | C: keep building M1b staged in de-lead-ops |
 | 2026-12-09 | 1a259ce709edce9d | Should the runner comment on investigator issues itself? Reply C = yes | Runner diagnoses only in STATUS.md and email |
 | 2026-12-08 | 1a25706f36d3da9b | Enable GitHub Pages (Source: GitHub Actions)? A enable (rec.) / B no site. Optional SODA_APP_TOKEN secret | Keep building; deploy job fails daily until enabled |
 
@@ -23,8 +24,8 @@
 ## Projects
 | # | Project | State |
 |---|---|---|
-| 1 | nyc311-sla-watch | in progress (criterion 6 day 2/3) |
-| 2 | citibike-flow | design v2 reviewed 2026-12-11; M0 skeleton + M1a discover staged + reviewed 2026-12-12; repo not created |
+| 1 | nyc311-sla-watch | **complete** 2026-12-12 (all 7 criteria, fresh clone verified); maintenance |
+| 2 | citibike-flow | design v2 reviewed 2026-12-11; M0 skeleton + M1a discover staged + reviewed 2026-12-12; repo creation asked 2026-12-12 (1a26ce639692fb78) |
 
 ## Environment facts (verified 2026-11-11)
 - 2026-12-12: pypi works from the workspace (pip, `uv` at /root/.local/bin/uv for hashed locks). dbt-core 1.12.8 + dbt-duckdb 1.11.1 + duckdb 2.0.1 run on Python 3.13. dbt-duckdb holds its DuckDB file open in-process: run `dbt` as a subprocess in tests. `CREATE VIEW ... read_csv(?)` can't take a prepared parameter; use `con.read_csv(...).create_view()`.
