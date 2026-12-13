@@ -1,0 +1,30 @@
+version: 2
+models:
+  - name: fct_trips
+    description: >
+      One row per staged trip with the four quality flags (P25) and `is_clean`. Nothing
+      is dropped; marts filter on `is_clean`.
+    columns:
+      - name: duration_s
+        description: Seconds between UTC instants; DST-adjusted where noted.
+      - name: bad_duration
+        description: Duration missing, <= 0 s or > 24 h.
+        data_tests: [not_null]
+      - name: short_same_station
+        description: Under 60 s and returned to the start station.
+        data_tests: [not_null]
+      - name: unknown_station
+        description: Start or end station id missing (M2b adds ids not in the station dimension).
+        data_tests: [not_null]
+      - name: out_of_month
+        description: Started outside the month of its source file.
+        data_tests: [not_null]
+      - name: is_clean
+        data_tests: [not_null]
+      - name: dt
+        description: New York local date of the start (NULL only when started_at is).
+  - name: rpt_reconciliation
+    description: Per-month reconciliation from file rows to clean + flagged trips (P12).
+    columns:
+      - name: month
+        data_tests: [not_null, unique]

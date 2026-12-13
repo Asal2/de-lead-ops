@@ -5,7 +5,7 @@ files and a daily GBFS station snapshot, with a slowly changing station dimensio
 (SCD2). Python 3.13, DuckDB, dbt-core + dbt-duckdb, GitHub Actions. Design and decision
 record: `docs/DESIGN.md`, `docs/DECISIONS.md`.
 
-**Status: M1b** (skeleton, lock, CI and probe staged; discover and stage built on fixtures). See `docs/STATUS.md`.
+**Status: M2a** (skeleton, lock, CI and probe staged; discover, stage and the dbt trip models built on fixtures). See `docs/STATUS.md`.
 
 ## Quick start
 
@@ -17,7 +17,8 @@ make check          # ruff, mypy --strict, unit + integration tests (fixtures, n
 The integration tests run the real flow on fixtures: a multi-chunk month zip is
 inspected (CRC, macOS junk skipped), a CSV is staged to Parquet and built with
 `dbt build` (models and tests), the build is repeated and must give the same content
-checksum, and a duplicate `ride_id` must fail the build.
+checksum, and a duplicate `ride_id` or a stage report that disagrees with the staged
+Parquet must fail the build.
 
 ## Probe the live sources
 
@@ -46,3 +47,18 @@ exact_duplicates + conflict_duplicates`) and carries a content checksum.
 A failed run (short download, bad CRC, unknown header, unparseable timestamps) exits 1. It
 leaves the previous `staged/` as it was and writes no report. For now, only the current
 (2021-02 on) schema is mapped. See DECISIONS P45–P51.
+
+## Transform (M2a)
+
+`DBT_TARGET_PATH=… CBF_STAGED_TRIPS='staged/month=*/trips.parquet'
+CBF_STAGE_REPORT=stage_report.json dbt build --project-dir dbt --profiles-dir dbt` builds:
+
+- `stg_trips` (view): staged trips with `started_at_utc`/`ended_at_utc` and DST flags
+  (`dst_gap`, `dst_ambiguous`). Times in the files are New York local.
+- `fct_trips` (table): every staged trip, with `duration_s` and four quality flags
+  (`bad_duration`, `short_same_station`, `unknown_station`, `out_of_month`) and `is_clean`.
+- `rpt_reconciliation` (table): one row per month. `assert_reconciliation` fails the build
+  unless `file_rows = staged_rows + null_ride_id + exact_duplicates + conflict_duplicates`
+  and dbt read exactly the rows `stage` wrote.
+
+See DECISIONS P52–P58.

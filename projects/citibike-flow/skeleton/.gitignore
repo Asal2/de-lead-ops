@@ -6,3 +6,4 @@ dbt/logs/
 *.duckdb
 *.duckdb.wal
 staged/
+.duckdb_tmp/

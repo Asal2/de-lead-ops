@@ -3,12 +3,20 @@ version: "0.1.0"
 config-version: 2
 profile: citibike_flow
 model-paths: ["models"]
-target-path: "{{ env_var('CBF_DBT_TARGET', 'target') }}"
-log-path: "{{ env_var('CBF_DBT_LOGS', 'logs') }}"
+macro-paths: ["macros"]
+test-paths: ["tests"]
+# target/ and logs/ locations come from DBT_TARGET_PATH / DBT_LOG_PATH (dbt's own env
+# vars; setting them here is deprecated).
 vars:
-  # Glob of staged trip Parquet (one file per month); set by the pipeline / tests.
-  staged_trips_glob: "{{ env_var('CBF_STAGED_TRIPS', 'staged/month=*/*.parquet') }}"
+  # Staged trip Parquet (one file per month, written by `citibike_flow.stage`) and the
+  # stage report that reconciles it; both set by the pipeline / tests.
+  staged_trips_glob: "{{ env_var('CBF_STAGED_TRIPS', 'staged/month=*/trips.parquet') }}"
+  stage_report_path: "{{ env_var('CBF_STAGE_REPORT', 'stage_report.json') }}"
+  # Trip timestamps in the files are naive local time (P13).
+  local_tz: "America/New_York"
 models:
   citibike_flow:
     staging:
       +materialized: view
+    marts:
+      +materialized: table

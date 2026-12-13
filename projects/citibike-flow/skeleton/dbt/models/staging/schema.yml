@@ -1,9 +1,46 @@
 version: 2
 models:
   - name: stg_trips
+    description: >
+      Staged trips (one row per month + ride_id) with UTC instants and DST flags.
+      Timestamps in the files are naive New York local time (P13).
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "month || '/' || ride_id"
     columns:
+      - name: month
+        description: Month of the source file (YYYY-MM), from the staged partition.
+        data_tests: [not_null]
       - name: ride_id
-        data_tests: [not_null, unique]
+        data_tests: [not_null]
+      - name: started_at
+        description: >
+          Local (New York) start time as published. `stage` fails a month with more than
+          0.1 % blank or unparseable timestamps, so a few NULLs can reach here (warn);
+          fct_trips flags them `bad_duration`.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: ended_at
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: started_at_utc
+        description: Start instant in UTC. In the fall-back hour, the later instant.
+      - name: dst_gap
+        description: A start or end local time falls in the spring-forward gap (cannot exist).
+      - name: dst_ambiguous
+        description: A start or end local time falls in the repeated fall-back hour.
+      - name: rideable_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["classic_bike", "electric_bike"]
+              config:
+                severity: warn
       - name: member_casual
         data_tests:
           - accepted_values:
@@ -11,3 +48,26 @@ models:
                 values: ["member", "casual"]
               config:
                 severity: warn
+  - name: stg_stage_report
+    description: Per-month counts from stage_report.json (schema_version 1).
+    columns:
+      - name: month
+        data_tests: [not_null, unique]
+      - name: schema_version
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1]
+                quote: false
+      - name: file_rows
+        data_tests: [not_null]
+      - name: staged_rows
+        data_tests: [not_null]
+      - name: null_ride_id
+        data_tests: [not_null]
+      - name: exact_duplicates
+        data_tests: [not_null]
+      - name: conflict_duplicates
+        data_tests: [not_null]
+      - name: outside_month
+        data_tests: [not_null]
