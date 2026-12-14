@@ -44,3 +44,37 @@ def write_trip_zip(
         for name, data in (extra or {}).items():
             zf.writestr(name, data)
     return path
+
+
+def gbfs_payload(stations: list[dict[str, object]], last_updated: int = 1765500000) -> bytes:
+    """A GBFS 2.3 station_information document."""
+    import json
+
+    return json.dumps(
+        {"last_updated": last_updated, "ttl": 5, "version": "2.3", "data": {"stations": stations}}
+    ).encode()
+
+
+def station(
+    short: str, capacity: int = 20, name: str | None = None, **kw: object
+) -> dict[str, object]:
+    return {
+        "station_id": f"uuid-{short}",
+        "short_name": short,
+        "name": name or f"Station {short}",
+        "lat": 40.7,
+        "lon": -73.9,
+        "capacity": capacity,
+        **kw,
+    }
+
+
+def write_gbfs_day(out_dir: Path, dt: str, stations: list[dict[str, object]]) -> Path:
+    """One daily file exactly as `citibike_flow.gbfs` writes it."""
+    from datetime import date
+
+    from citibike_flow import gbfs
+
+    norm = gbfs.normalize(gbfs_payload(stations))
+    gbfs.write_day(gbfs.encode(norm.rows), out_dir, date.fromisoformat(dt))
+    return out_dir / f"dt={dt}.csv.gz"

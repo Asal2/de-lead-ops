@@ -23,8 +23,8 @@ than last year?"*
 - **Riders and local reporters:** a monthly table of the most imbalanced stations (net
   departures by local hour, weekday vs weekend), compared with the same month in 2019.
 - **Analysts:** documented per-month `fct_trips` Parquet, with each trip joined to the
-  station version valid at `started_at`, and `station_attr_source` saying how that
-  version is known.
+  station version valid at `started_at` (start and end station), and
+  `start_/end_attr_source` saying how that version is known (P64).
 
 ## 2. Sources (confirmed by the M0 probe before any code depends on them)
 
@@ -57,7 +57,7 @@ trips.yml (daily cron; no-op unless the listing diff changes the manifest; workf
   dbt build (DuckDB, memory_limit 4GB, threads 2; P14):
       stg_trips (views over staged Parquet), stg_gbfs (all dt= files from `data`)
       dim_station_scd2: trip-file inferred versions + GBFS gaps-and-islands (P4, P5, P7)
-      fct_trips: ASOF join on (short_name, started_at), 4 quality flags (P25)
+      fct_trips: range join on (short_name, started_at) (P63), 4 quality flags (P25)
       mart_station_hourly_flow, mart_station_imbalance_monthly (+ baseline compare)
       tests: generic + singular reconciliation (P12) + matched-share (P6); contract on mart
   publish: outputs → release `outputs` under unique names → download back + sha256 check
@@ -98,7 +98,7 @@ after the measured peak disk, RAM and runtime fit (P20, P21). The manifest store
 - **M0** Repo skeleton, lock (dbt on 3.13 confirmed, lock size noted), CI green, `probe.yml` run and findings recorded.
 - **M1** discover + manifest diff (fake listing), verified download, era mapping, dedupe, staged Parquet; integration tests for replay, revision, row-loss hold, corrupt zip.
 - **M2a** dbt staging + `fct_trips` + flags + reconciliation tests on fixtures.
-- **M2b** `dim_station_scd2` (inferred + GBFS, retire-after-3, gap window) + ASOF join.
+- **M2b** `dim_station_scd2` (inferred + GBFS, retire-after-3, gap window) + station join (range join, P63).
 - **M3a** `gbfs.yml` + `data` branch + keepalive, live.
 - **M3b** `trips.yml` discover/rebuild/publish/manifest-last, live on 3 months + baseline.
 - **M3c** report + `status.json` + dbt docs; Pages behind the guard if enabled.

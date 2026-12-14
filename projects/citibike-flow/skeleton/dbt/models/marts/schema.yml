@@ -14,8 +14,23 @@ models:
         description: Under 60 s and returned to the start station.
         data_tests: [not_null]
       - name: unknown_station
-        description: Start or end station id missing (M2b adds ids not in the station dimension).
+        description: Start or end station id missing (dockless) or `unmatched_station`.
         data_tests: [not_null]
+      - name: unmatched_station
+        description: >
+          A start or end id with no dim_station_scd2 version valid at started_at (P6).
+          Not judged when started_at is NULL (already bad_duration).
+        data_tests: [not_null]
+      - name: start_station_key
+        description: dim_station_scd2 version of the start station valid at started_at.
+      - name: start_attr_source
+        description: How that version is known (`gbfs_observed` or `trip_file_inferred`, P5).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["gbfs_observed", "trip_file_inferred"]
+      - name: end_station_key
+        description: Version of the end station valid at started_at (same instant as the start).
       - name: out_of_month
         description: Started outside the month of its source file.
         data_tests: [not_null]
@@ -23,6 +38,36 @@ models:
         data_tests: [not_null]
       - name: dt
         description: New York local date of the start (NULL only when started_at is).
+  - name: dim_station_scd2
+    description: >
+      Station versions (SCD2), rebuilt every run from the daily GBFS files plus
+      trip-file inference before the first GBFS day (P4, P5, P7, P8). See the model
+      header for valid_from / valid_to / observed_after semantics.
+    columns:
+      - name: station_version_key
+        data_tests: [not_null, unique]
+      - name: short_name
+        description: Trip station id = GBFS short_name, as text (P6).
+        data_tests: [not_null]
+      - name: attr_source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["gbfs_observed", "trip_file_inferred"]
+      - name: valid_from
+        description: Local (New York) start of validity, inclusive.
+        data_tests: [not_null]
+      - name: valid_to
+        description: >
+          Exclusive end: the next version's start, or the first of 3 observed days the
+          station was missing (retired). NULL = current.
+      - name: observed_after
+        description: >
+          GBFS versions only: the change happened after this observed date and on or
+          before valid_from. NULL on the feed's first day and for inferred versions.
+      - name: capacity
+        description: Known only for gbfs_observed versions (P5).
   - name: rpt_reconciliation
     description: Per-month reconciliation from file rows to clean + flagged trips (P12).
     columns:

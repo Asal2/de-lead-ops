@@ -5,7 +5,7 @@ files and a daily GBFS station snapshot, with a slowly changing station dimensio
 (SCD2). Python 3.13, DuckDB, dbt-core + dbt-duckdb, GitHub Actions. Design and decision
 record: `docs/DESIGN.md`, `docs/DECISIONS.md`.
 
-**Status: M2a** (skeleton, lock, CI and probe staged; discover, stage and the dbt trip models built on fixtures). See `docs/STATUS.md`.
+**Status: M2b** (skeleton, lock, CI and probe staged; discover, stage, the dbt trip models and the SCD2 station dimension built on fixtures). See `docs/STATUS.md`.
 
 ## Quick start
 
@@ -48,17 +48,37 @@ A failed run (short download, bad CRC, unknown header, unparseable timestamps) e
 leaves the previous `staged/` as it was and writes no report. For now, only the current
 (2021-02 on) schema is mapped. See DECISIONS P45–P51.
 
-## Transform (M2a)
+## GBFS capture (M2b; scheduled in M3a)
+
+`python -m citibike_flow.gbfs --input station_information.json --out-dir gbfs` writes
+`gbfs/dt=<New York date of the fetch>.csv.gz`: normalized (names trimmed, lat/lon 5 dp,
+capacity int), sorted, byte-reproducible. The first capture of a date wins. One bad
+station never loses the day: bad fields are written blank and counted. See P59–P60.
+
+## Transform (M2a, M2b)
 
 `DBT_TARGET_PATH=… CBF_STAGED_TRIPS='staged/month=*/trips.parquet'
-CBF_STAGE_REPORT=stage_report.json dbt build --project-dir dbt --profiles-dir dbt` builds:
+CBF_STAGE_REPORT=stage_report.json CBF_GBFS='gbfs/dt=*.csv.gz' dbt build --project-dir dbt
+--profiles-dir dbt` builds:
+
+- `stg_gbfs` (view): one row per observed date and station. A date without a file is a
+  gap, not an absence.
+- `dim_station_scd2` (table): station versions rebuilt every run. From the first GBFS day:
+  gaps-and-islands over observed days; a station missing 3 observed days is retired from
+  the first of them; capacity/name/location changes open versions with an
+  `observed_after` uncertainty window. Before it: `trip_file_inferred` versions per month
+  from the trip files (capacity unknown). See P61–P62.
 
 - `stg_trips` (view): staged trips with `started_at_utc`/`ended_at_utc` and DST flags
   (`dst_gap`, `dst_ambiguous`). Times in the files are New York local.
-- `fct_trips` (table): every staged trip, with `duration_s` and four quality flags
-  (`bad_duration`, `short_same_station`, `unknown_station`, `out_of_month`) and `is_clean`.
+- `fct_trips` (table): every staged trip, with `duration_s`, the start/end station
+  version valid at `started_at` (`*_station_key`, `*_attr_source`), four quality flags
+  (`bad_duration`, `short_same_station`, `unknown_station` = no id or
+  `unmatched_station`, `out_of_month`) and `is_clean`.
 - `rpt_reconciliation` (table): one row per month. `assert_reconciliation` fails the build
   unless `file_rows = staged_rows + null_ride_id + exact_duplicates + conflict_duplicates`
-  and dbt read exactly the rows `stage` wrote.
+  and dbt read (and joined) exactly the rows `stage` wrote. `assert_station_match_share`
+  fails a month where less than `min_station_match_share` of trip station ids are GBFS
+  short_names (P6/P65).
 
-See DECISIONS P52–P58.
+See DECISIONS P52–P58, P59–P67.

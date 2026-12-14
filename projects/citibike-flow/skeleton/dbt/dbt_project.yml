@@ -12,6 +12,11 @@ vars:
   # stage report that reconciles it; both set by the pipeline / tests.
   staged_trips_glob: "{{ env_var('CBF_STAGED_TRIPS', 'staged/month=*/trips.parquet') }}"
   stage_report_path: "{{ env_var('CBF_STAGE_REPORT', 'stage_report.json') }}"
+  # Daily GBFS station files written by `citibike_flow.gbfs` (P4, P8).
+  gbfs_glob: "{{ env_var('CBF_GBFS', 'gbfs/dt=*.csv.gz') }}"
+  # P6: minimum share of trip station ids that are a GBFS short_name. 0.95 until the
+  # M0 probe measures the real share.
+  min_station_match_share: 0.95
   # Trip timestamps in the files are naive local time (P13).
   local_tz: "America/New_York"
 models:

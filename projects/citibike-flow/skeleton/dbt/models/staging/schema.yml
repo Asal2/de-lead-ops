@@ -48,6 +48,19 @@ models:
                 values: ["member", "casual"]
               config:
                 severity: warn
+  - name: stg_gbfs
+    description: >
+      Daily GBFS station_information files (one per observed New York date), already
+      normalized by `citibike_flow.gbfs` (P8). A missing date is a gap, not an absence.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "cast(dt as varchar) || '/' || short_name"
+    columns:
+      - name: dt
+        data_tests: [not_null]
+      - name: short_name
+        data_tests: [not_null]
   - name: stg_stage_report
     description: Per-month counts from stage_report.json (schema_version 1).
     columns:

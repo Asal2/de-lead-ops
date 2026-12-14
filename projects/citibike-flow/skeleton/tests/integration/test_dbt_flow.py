@@ -19,7 +19,7 @@ import duckdb
 import pytest
 
 from citibike_flow.checksum import content_checksum
-from tests.conftest import CURRENT_HEADER, current_rows, write_trip_zip
+from tests.conftest import CURRENT_HEADER, current_rows, station, write_gbfs_day, write_trip_zip
 from tests.integration.test_stage_flow import Bucket, _plan, _run
 
 DBT_SRC = Path(__file__).resolve().parents[2] / "dbt"
@@ -92,19 +92,30 @@ def bucket(tmp_path: Path) -> Path:
 MONTHS = {"2025-03": "202503-citibike-tripdata.zip", "2025-11": "202511-citibike-tripdata.zip"}
 
 
-@pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def project_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A copy of the dbt project with every path pointed into tmp_path (no GBFS days)."""
     proj = tmp_path / "dbt"
     shutil.copytree(DBT_SRC, proj, ignore=shutil.ignore_patterns("target", "logs"))
     monkeypatch.setenv("CBF_DUCKDB_PATH", str(tmp_path / "wh.duckdb"))
     monkeypatch.setenv("CBF_STAGED_TRIPS", str(tmp_path / "staged/month=*/trips.parquet"))
     monkeypatch.setenv("CBF_STAGE_REPORT", str(tmp_path / "stage_report.json"))
+    monkeypatch.setenv("CBF_GBFS", str(tmp_path / "gbfs/dt=*.csv.gz"))
     monkeypatch.setenv("CBF_DUCKDB_TEMP", str(tmp_path / "duck_tmp"))
     monkeypatch.setenv("DBT_TARGET_PATH", str(tmp_path / "target"))
     monkeypatch.setenv("DBT_LOG_PATH", str(tmp_path / "logs"))
     monkeypatch.setenv("DO_NOT_TRACK", "1")
     # The runner is UTC; a developer laptop may not be. Results must not depend on it.
     monkeypatch.setenv("TZ", "Asia/Kathmandu")
+    return proj
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    proj = project_env(tmp_path, monkeypatch)
+    # One GBFS day before both months, listing every fixture station: every trip joins
+    # a gbfs_observed version (the SCD2 cases live in test_scd2_flow.py).
+    ids = [f"{5000 + i}.0{j}" for i in range(7) for j in range(2)]
+    write_gbfs_day(tmp_path / "gbfs", "2025-01-01", [station(s) for s in ids])
     return proj
 
 
@@ -135,7 +146,10 @@ def _query(tmp_path: Path, sql: str) -> list[tuple[Any, ...]]:
 def _checksums(tmp_path: Path) -> dict[str, tuple[int, str]]:
     con = duckdb.connect(str(tmp_path / "wh.duckdb"), read_only=True)
     try:
-        return {r: content_checksum(con, r) for r in ("fct_trips", "rpt_reconciliation")}
+        return {
+            r: content_checksum(con, r)
+            for r in ("fct_trips", "rpt_reconciliation", "dim_station_scd2")
+        }
     finally:
         con.close()
 
@@ -184,6 +198,16 @@ def test_build_flags_reconciles_and_rebuilds_identically(
     # A plain EST trip: 2025-11-02 08:01 local = 13:01 UTC, one hour long.
     assert trips["R000001"][:2] == (3600, False)
     assert trips["R000001"][5:7] == ("13:01", "2025-11-02")
+
+    stations = _query(
+        tmp_path,
+        "SELECT count(*), count_if(unmatched_station), "
+        "count_if(start_attr_source = 'gbfs_observed'), count(end_station_key) FROM fct_trips",
+    )
+    # 149 trips, none unmatched; RNOEND has no end id, so 148 end keys.
+    assert stations == [(149, 0, 149, 148)]
+    shares = _query(tmp_path, "SELECT month, gbfs_matched_share, fct_rows FROM rpt_reconciliation")
+    assert sorted(shares) == [("2025-03", 1.0, 41), ("2025-11", 1.0, 108)]
 
     first = _checksums(tmp_path)
     assert first["fct_trips"][0] == 149
