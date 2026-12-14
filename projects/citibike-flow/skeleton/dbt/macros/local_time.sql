@@ -27,3 +27,14 @@
         false
     )
 {%- endmacro %}
+
+{#- Every calendar day of a 'YYYY-MM' month as a timestamp, one row each (use in a
+    select list over a relation with one row per month). Shared by both marts so the
+    weekday count comes from the calendar, never from activity (M2c code review #5). -#}
+{% macro month_calendar_days(month_col) -%}
+    unnest(range(
+        cast({{ month_col }} || '-01' as timestamp),
+        cast({{ month_col }} || '-01' as timestamp) + interval 1 month,
+        interval 1 day
+    ))
+{%- endmacro %}

@@ -7,7 +7,8 @@
 -- or where a month is on only one side (NULLs). `is_clean` is never NULL, so
 -- fct = clean + flagged holds by construction; the counts are kept for status.json.
 -- `gbfs_matched_share` (P6) = share of non-NULL trip station ids (start and end) that
--- are a GBFS short_name on any observed day; assert_station_match_share checks it.
+-- are a GBFS short_name on any observed day; assert_station_match_share checks it for
+-- current-era months (legacy ids predate GBFS short_names, so they are reported only).
 with stg as (
     select month, count(*) as stg_rows
     from {{ ref('stg_trips') }}
@@ -59,6 +60,7 @@ fct as (
 
 select
     coalesce(r.month, s.month) as month,
+    r.era,
     r.file_rows,
     r.staged_rows,
     r.null_ride_id,

@@ -99,6 +99,7 @@ after the measured peak disk, RAM and runtime fit (P20, P21). The manifest store
 - **M1** discover + manifest diff (fake listing), verified download, era mapping, dedupe, staged Parquet; integration tests for replay, revision, row-loss hold, corrupt zip.
 - **M2a** dbt staging + `fct_trips` + flags + reconciliation tests on fixtures.
 - **M2b** `dim_station_scd2` (inferred + GBFS, retire-after-3, gap window) + station join (range join, P63).
+- **M2c** `mart_station_hourly_flow` + `mart_station_imbalance_monthly` (contract, scale-free 2019 compare via nearest station, P68–P71).
 - **M3a** `gbfs.yml` + `data` branch + keepalive, live.
 - **M3b** `trips.yml` discover/rebuild/publish/manifest-last, live on 3 months + baseline.
 - **M3c** report + `status.json` + dbt docs; Pages behind the guard if enabled.

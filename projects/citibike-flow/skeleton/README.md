@@ -5,7 +5,7 @@ files and a daily GBFS station snapshot, with a slowly changing station dimensio
 (SCD2). Python 3.13, DuckDB, dbt-core + dbt-duckdb, GitHub Actions. Design and decision
 record: `docs/DESIGN.md`, `docs/DECISIONS.md`.
 
-**Status: M2b** (skeleton, lock, CI and probe staged; discover, stage, the dbt trip models and the SCD2 station dimension built on fixtures). See `docs/STATUS.md`.
+**Status: M2c** (skeleton, lock, CI and probe staged; discover, stage, the dbt trip models, the SCD2 station dimension and the station flow marts built on fixtures). See `docs/STATUS.md`.
 
 ## Quick start
 
@@ -55,7 +55,7 @@ leaves the previous `staged/` as it was and writes no report. For now, only the 
 capacity int), sorted, byte-reproducible. The first capture of a date wins. One bad
 station never loses the day: bad fields are written blank and counted. See P59–P60.
 
-## Transform (M2a, M2b)
+## Transform (M2a–M2c)
 
 `DBT_TARGET_PATH=… CBF_STAGED_TRIPS='staged/month=*/trips.parquet'
 CBF_STAGE_REPORT=stage_report.json CBF_GBFS='gbfs/dt=*.csv.gz' dbt build --project-dir dbt
@@ -79,6 +79,14 @@ CBF_STAGE_REPORT=stage_report.json CBF_GBFS='gbfs/dt=*.csv.gz' dbt build --proje
   unless `file_rows = staged_rows + null_ride_id + exact_duplicates + conflict_duplicates`
   and dbt read (and joined) exactly the rows `stage` wrote. `assert_station_match_share`
   fails a month where less than `min_station_match_share` of trip station ids are GBFS
-  short_names (P6/P65).
+  short_names (P6/P65). Legacy-era months (the 2019 baseline) are reported, not gated (P71).
+- `mart_station_hourly_flow` (table): clean departures, arrivals and net departures per
+  month, station, weekday/weekend and local hour, plus `avg_net_per_day`.
+- `mart_station_imbalance_monthly` (table, contract enforced): per month and station,
+  net flow, `imbalance_ratio`, weekday 07–09 h / 16–18 h peak ratios, `imbalance_rank`,
+  and the compare with the same month of 2019 through the nearest 2019 station within
+  150 m (`baseline_*`, `*_change`, `baseline_match_status`). Positive = the station
+  empties out. `assert_mart_conserves_trips` checks that both marts hold every clean trip
+  once as a departure and once as an arrival.
 
-See DECISIONS P52–P58, P59–P67.
+See DECISIONS P52–P58, P59–P67, P68–P71.

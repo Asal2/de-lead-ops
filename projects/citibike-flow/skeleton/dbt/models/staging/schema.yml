@@ -62,7 +62,7 @@ models:
       - name: short_name
         data_tests: [not_null]
   - name: stg_stage_report
-    description: Per-month counts from stage_report.json (schema_version 1).
+    description: Per-month counts from stage_report.json (schema_version 2).
     columns:
       - name: month
         data_tests: [not_null, unique]
@@ -70,8 +70,15 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: [1]
+                values: [2]
                 quote: false
+      - name: era
+        description: Schema era `stage` mapped the month from (P15); P6 gates 'current' only.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["current", "legacy"]
       - name: file_rows
         data_tests: [not_null]
       - name: staged_rows

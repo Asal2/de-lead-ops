@@ -55,7 +55,7 @@ MAX_CAST_FAIL_SHARE = 0.001
 DUP_WARN_SHARE = 0.01
 MEMORY_LIMIT = "4GB"
 HOLD_DROP_SHARE = 0.05
-REPORT_VERSION = 1
+REPORT_VERSION = 2  # 2: per-month `era` (M2c, P6 gates current-era months only)
 
 CURRENT_COLUMNS = (
     "ride_id", "rideable_type", "started_at", "ended_at", "start_station_name",
@@ -85,6 +85,7 @@ class MonthStats:
     outside_month: int
     cast_failures: dict[str, int]
     checksum: str
+    era: str  # schema era of the month's headers (P15); P6 is gated on 'current'
 
     @property
     def reconciles(self) -> bool:
@@ -228,7 +229,7 @@ def stage_month(
         con.close()
     stats = MonthStats(
         month, sources, [p.name for p in chunks], file_rows, staged, null_ids, exact,
-        conflict, outside, failures, checksum,
+        conflict, outside, failures, checksum, "current",  # only era mapped until M1c
     )  # fmt: skip
     if not stats.reconciles:  # pragma: no cover - guards the SQL above
         raise StageError(f"{month}: rows do not reconcile: {asdict(stats)}")

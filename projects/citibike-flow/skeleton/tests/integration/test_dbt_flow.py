@@ -148,7 +148,13 @@ def _checksums(tmp_path: Path) -> dict[str, tuple[int, str]]:
     try:
         return {
             r: content_checksum(con, r)
-            for r in ("fct_trips", "rpt_reconciliation", "dim_station_scd2")
+            for r in (
+                "fct_trips",
+                "rpt_reconciliation",
+                "dim_station_scd2",
+                "mart_station_hourly_flow",
+                "mart_station_imbalance_monthly",
+            )  # fmt: skip
         }
     finally:
         con.close()
@@ -260,7 +266,7 @@ def test_report_that_disagrees_with_staged_parquet_fails(
     _fails(project, RECON)
 
     _stage(tmp_path, bucket)  # a new report format fails by name
-    _rewrite_report(tmp_path, lambda r: r.update(schema_version=2))
+    _rewrite_report(tmp_path, lambda r: r.update(schema_version=3))
     ok, status = _build(project)
     assert not ok
     failed = {k for k, v in status.items() if v == "fail"}

@@ -17,6 +17,10 @@ vars:
   # P6: minimum share of trip station ids that are a GBFS short_name. 0.95 until the
   # M0 probe measures the real share.
   min_station_match_share: 0.95
+  # Baseline compare (P21, M2c): the same calendar month of this year, matched to the
+  # nearest baseline station within this distance (station ids differ across eras).
+  baseline_year: "2019"
+  baseline_max_distance_m: 150
   # Trip timestamps in the files are naive local time (P13).
   local_tz: "America/New_York"
 models:

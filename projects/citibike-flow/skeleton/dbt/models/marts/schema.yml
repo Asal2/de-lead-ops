@@ -73,3 +73,128 @@ models:
     columns:
       - name: month
         data_tests: [not_null, unique]
+  - name: mart_station_hourly_flow
+    description: >
+      Departures, arrivals and net departures per (month, station, weekday/weekend, local
+      hour), clean trips only. Arrivals count in the hour the trip ended. See the model
+      header for DST and month-boundary rules.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "month || '|' || station_id || '|' || day_type || '|' || hour"
+    columns:
+      - name: month
+        data_tests: [not_null]
+      - name: station_id
+        data_tests: [not_null]
+      - name: day_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["weekday", "weekend"]
+      - name: hour
+        description: Local (naive NY) hour of the start (departures) or end (arrivals).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+                quote: false
+      - name: days_of_type
+        description: Calendar days of this day type in the month.
+        data_tests: [not_null]
+      - name: avg_net_per_day
+        description: net_departures / days_of_type (positive = the station empties).
+  - name: mart_station_imbalance_monthly
+    description: >
+      The public mart: per month and station, net flow, imbalance ratios (overall and
+      weekday 07-09 / 16-18 h) and the compare with the same month of the baseline year
+      via the nearest baseline station within baseline_max_distance_m.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "month || '|' || station_id"
+    columns:
+      - name: month
+        data_type: varchar
+        constraints: [{type: not_null}]
+      - name: station_id
+        data_type: varchar
+        description: Trip station id (GBFS short_name in the current era).
+        constraints: [{type: not_null}]
+      - name: station_name
+        data_type: varchar
+        description: Name of the dim_station_scd2 version most clean trips used.
+      - name: lat
+        data_type: double
+      - name: lon
+        data_type: double
+      - name: departures
+        data_type: bigint
+      - name: arrivals
+        data_type: bigint
+      - name: net_departures
+        data_type: bigint
+        description: departures - arrivals; positive = the station empties out.
+      - name: imbalance_ratio
+        data_type: double
+        description: net / (departures + arrivals), in [-1, 1]; scale-free.
+      - name: am_peak_net_per_weekday
+        data_type: double
+      - name: pm_peak_net_per_weekday
+        data_type: double
+      - name: am_peak_imbalance_ratio
+        data_type: double
+        description: Weekday 07-09 h net / volume; NULL without peak activity.
+      - name: pm_peak_imbalance_ratio
+        data_type: double
+        description: Weekday 16-18 h net / volume.
+      - name: imbalance_rank
+        data_type: bigint
+        description: >
+          1 = largest absolute weekday peak net (max of 07-09 h and 16-18 h) in the month,
+          ties by station_id.
+      - name: is_baseline
+        data_type: boolean
+      - name: baseline_month
+        data_type: varchar
+        description: Same calendar month of the baseline year, when it was loaded.
+      - name: baseline_station_id
+        data_type: varchar
+        description: Nearest baseline station within range; NULL = none.
+      - name: baseline_distance_m
+        data_type: double
+      - name: baseline_match_count
+        data_type: bigint
+        description: Stations of this month matched to the same baseline station.
+      - name: baseline_match_status
+        data_type: varchar
+        description: >
+          matched | none_in_range | no_coords | no_baseline_month | is_baseline.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["matched", "none_in_range", "no_coords", "no_baseline_month", "is_baseline"]
+      - name: baseline_net_departures
+        data_type: bigint
+        description: Context only; raw counts are not comparable across years.
+      - name: baseline_imbalance_ratio
+        data_type: double
+      - name: baseline_am_peak_imbalance_ratio
+        data_type: double
+      - name: baseline_pm_peak_imbalance_ratio
+        data_type: double
+      - name: imbalance_ratio_change
+        data_type: double
+        description: imbalance_ratio - baseline_imbalance_ratio (> 0 = empties more).
+      - name: am_peak_imbalance_ratio_change
+        data_type: double
+        description: >
+          Weekday 07-09 h ratio minus the baseline's; with the PM one, the primary
+          "worse than 2019" measure.
+      - name: pm_peak_imbalance_ratio_change
+        data_type: double
