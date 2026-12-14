@@ -75,9 +75,11 @@ CBF_STAGE_REPORT=stage_report.json CBF_GBFS='gbfs/dt=*.csv.gz' dbt build --proje
   version valid at `started_at` (`*_station_key`, `*_attr_source`), four quality flags
   (`bad_duration`, `short_same_station`, `unknown_station` = no id or
   `unmatched_station`, `out_of_month`) and `is_clean`.
-- `rpt_reconciliation` (table): one row per month. `assert_reconciliation` fails the build
-  unless `file_rows = staged_rows + null_ride_id + exact_duplicates + conflict_duplicates`
-  and dbt read (and joined) exactly the rows `stage` wrote. `assert_station_match_share`
+- `rpt_reconciliation` (table): one row per month, with one boolean column per check
+  (`rows_accounted`: `file_rows = staged_rows + null_ride_id + exact_duplicates +
+  conflict_duplicates`; `dbt_reads_stage`: dbt read and joined exactly the rows `stage`
+  wrote; `out_of_month_carried`; `has_mart_rows`) and `month_ok`.
+  `assert_reconciliation` fails the build on any month that is not `month_ok`. `assert_station_match_share`
   fails a month where less than `min_station_match_share` of trip station ids are GBFS
   short_names (P6/P65). Legacy-era months (the 2019 baseline) are reported, not gated (P71).
 - `mart_station_hourly_flow` (table): clean departures, arrivals and net departures per
@@ -90,3 +92,21 @@ CBF_STAGE_REPORT=stage_report.json CBF_GBFS='gbfs/dt=*.csv.gz' dbt build --proje
   once as a departure and once as an arrival.
 
 See DECISIONS P52–P58, P59–P67, P68–P71.
+
+## Status (M2d)
+
+`python -m citibike_flow.report --warehouse warehouse.duckdb --target-dir "$DBT_TARGET_PATH"
+--out-dir out --expected-months 2019-11,2025-09,2025-10,2025-11` writes:
+
+- `status.json`: the machine-checked verdict of the build (criterion 5). It holds the dbt
+  result (valid only for one full `dbt build` with the project's own vars), each month's
+  counts and checks copied from `rpt_reconciliation`, per-month station match counts and
+  the top 10 imbalanced stations, and content checksums of `fct_trips` and both marts.
+  It has no timestamps, so a rebuild on the same inputs gives the same bytes
+  (criterion 6). Warehouse sections read `"unverified"` unless this build wrote the
+  warehouse (`rpt_build` holds the run's dbt invocation id).
+- `run.json`: the dbt invocation id and version and the GitHub run id.
+
+Exit codes: 0 means ok. 1 means the files were written but a check failed; each problem
+is printed as an `::error::` line. 2 means nothing was written (dbt's run files are
+missing, the window is empty, or the report hit an unexpected error). See P72–P76.

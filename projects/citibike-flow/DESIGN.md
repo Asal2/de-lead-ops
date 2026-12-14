@@ -62,7 +62,10 @@ trips.yml (daily cron; no-op unless the listing diff changes the manifest; workf
       tests: generic + singular reconciliation (P12) + matched-share (P6); contract on mart
   publish: outputs → release `outputs` under unique names → download back + sha256 check
       → commit manifest.json (window, sources, row counts, checksums, reconciliation) LAST (P3)
-  report: index.html + CSV + status.json + dbt docs into the same release (Pages = COULD, P24)
+  report: `citibike_flow.report` → status.json (dbt verdict for one full build, per-month
+      reconciliation checks from rpt_reconciliation, top stations, content checksums;
+      written even on red runs, P72–P76) + run.json; index.html + CSV + dbt docs into the
+      same release (Pages = COULD, P24)
 ```
 
 - **Idempotency:** outputs are a pure function of (source bytes, GBFS files, code). A
@@ -100,6 +103,7 @@ after the measured peak disk, RAM and runtime fit (P20, P21). The manifest store
 - **M2a** dbt staging + `fct_trips` + flags + reconciliation tests on fixtures.
 - **M2b** `dim_station_scd2` (inferred + GBFS, retire-after-3, gap window) + station join (range join, P63).
 - **M2c** `mart_station_hourly_flow` + `mart_station_imbalance_monthly` (contract, scale-free 2019 compare via nearest station, P68–P71).
+- **M2d** `status.json` + report data layer on fixtures (P72–P76).
 - **M3a** `gbfs.yml` + `data` branch + keepalive, live.
 - **M3b** `trips.yml` discover/rebuild/publish/manifest-last, live on 3 months + baseline.
 - **M3c** report + `status.json` + dbt docs; Pages behind the guard if enabled.
