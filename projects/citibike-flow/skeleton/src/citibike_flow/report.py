@@ -10,6 +10,11 @@ warehouse it built (read-only), and writes two files to the out dir:
   top imbalanced stations) and P11 content checksums of the outputs.
 - `run.json`: what ties the file to a run (dbt invocation id and version, GitHub run id).
 
+status.json also carries `inputs` (P77): each month's source refs from the stage report
+text and the GBFS day digest that `rpt_build` kept (what this dbt build read, guarded by
+the same invocation-id check), and their SHA-256 `fingerprint`. With the same code, two
+runs with one fingerprint must have identical `checksums` (criterion 6).
+
 Warehouse sections are read only when this build ran every model they come from with
 `success` *and* `rpt_build` carries this build's invocation id; otherwise they
 are written as "unverified", so an earlier build's tables never pass as this build's
@@ -33,10 +38,10 @@ from typing import Any
 
 import duckdb
 
-from citibike_flow import log
+from citibike_flow import fingerprint, log
 from citibike_flow.checksum import content_checksum
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: `inputs` (P77)
 TOP_N = 10
 PROJECT = "citibike_flow"
 # Every model a warehouse section reads; all must be `success` in this invocation.
@@ -54,7 +59,7 @@ GOOD = {"success", "pass", "warn"}
 # Flags that make a build partial or change its thresholds (P73).
 PARTIAL_ARGS = ("select", "exclude", "selector", "empty", "defer", "vars")
 UNVERIFIED = "unverified"
-WAREHOUSE_KEYS = ("months", "stations", "thresholds", "latest_gbfs_dt", "checksums")
+WAREHOUSE_KEYS = ("months", "stations", "thresholds", "latest_gbfs_dt", "checksums", "inputs")
 THRESHOLD_COLS = ("min_station_match_share", "baseline_max_distance_m")
 # rpt_reconciliation columns that are neither per-month counts nor checks.
 NOT_COUNTS = {"month", "era", "month_ok", *THRESHOLD_COLS, "latest_gbfs_dt"}
@@ -242,6 +247,19 @@ def station_summary(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     return out
 
 
+def inputs_section(build: dict[str, Any]) -> tuple[dict[str, Any] | str, list[str]]:
+    """The `inputs` section (P77) from the verified `rpt_build` row, or "unverified" with
+    the reason as a problem. No window check: rpt_reconciliation reads the same stage
+    report, so a missing month is already a P75 problem."""
+    try:
+        months = fingerprint.month_inputs(json.loads(str(build.get("stage_report"))))
+        gbfs = fingerprint.gbfs(build.get("gbfs_days"), build.get("gbfs_digest"))
+        fp = fingerprint.fingerprint(months, gbfs)
+    except ValueError as exc:  # JSONDecodeError is a ValueError
+        return UNVERIFIED, [f"inputs not verified: {str(exc).splitlines()[0][:_MSG_MAX]}"]
+    return {"fingerprint": fp, "gbfs": gbfs, "months": months}, []
+
+
 def warehouse_sections(
     warehouse: Path, expected_months: list[str], invocation_id: str | None
 ) -> tuple[dict[str, Any] | None, list[str]]:
@@ -249,7 +267,7 @@ def warehouse_sections(
     (P74)."""
     con = duckdb.connect(str(warehouse), read_only=True)
     try:
-        built_by, _ = _query(con, "SELECT dbt_invocation_id FROM rpt_build")
+        built_by, _ = _query(con, "SELECT * FROM rpt_build")
         if [r["dbt_invocation_id"] for r in built_by] != [invocation_id]:
             return None, ["warehouse not verified: it was not written by this build"]
         recon, bool_cols = _query(con, "SELECT * FROM rpt_reconciliation")
@@ -257,6 +275,8 @@ def warehouse_sections(
             return None, ["warehouse not verified: rpt_reconciliation is empty"]
         months, problems = month_checks(recon, bool_cols, expected_months)
         first = recon[0]
+        inputs, input_problems = inputs_section(built_by[0])
+        problems += input_problems
         sections: dict[str, Any] = {
             "months": months,
             "stations": station_summary(con),
@@ -266,6 +286,7 @@ def warehouse_sections(
                 rel: dict(zip(("rows", "checksum"), content_checksum(con, rel), strict=True))
                 for rel in CHECKSUM_RELATIONS
             },
+            "inputs": inputs,
         }
     finally:
         con.close()

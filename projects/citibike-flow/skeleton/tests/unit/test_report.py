@@ -239,3 +239,37 @@ def test_non_object_run_file_is_an_input_error(tmp_path: Path) -> None:
     (tmp_path / "manifest.json").write_text("{}")
     with pytest.raises(report.InputError, match="not a JSON object"):
         report.load_dbt_run(tmp_path)
+
+
+def test_inputs_section_from_the_build_row() -> None:
+    ref = {"key": "k.zip", "size": 1, "last_modified": "2025-12-01T08:00:00Z", "yearly": False}
+    row = {
+        "stage_report": json.dumps({"schema_version": 3, "months": {"2025-11": {"inputs": [ref]}}}),
+        "gbfs_days": 3,
+        "gbfs_digest": "a" * 64,
+    }
+    section, problems = report.inputs_section(row)
+    assert problems == [] and isinstance(section, dict)
+    assert section["gbfs"] == {"days": 3, "digest": "a" * 64}
+    assert section["months"]["2025-11"][0]["last_modified"] == "2025-12-01T08:00:00.000Z"
+
+
+@pytest.mark.parametrize(
+    ("over", "expect"),
+    [
+        ({"stage_report": "{not json"}, "inputs not verified: Expecting"),
+        ({"stage_report": json.dumps({"schema_version": 2, "months": {}})}, "schema_version 2"),
+        ({"gbfs_days": 0}, "no GBFS day"),
+        ({"gbfs_digest": None}, "gbfs_digest None"),
+    ],
+)
+def test_bad_build_inputs_are_unverified(over: dict[str, Any], expect: str) -> None:
+    ref = {"key": "k.zip", "size": 1, "last_modified": "2025-12-01T08:00:00Z", "yearly": False}
+    row = {
+        "stage_report": json.dumps({"schema_version": 3, "months": {"2025-11": {"inputs": [ref]}}}),
+        "gbfs_days": 3,
+        "gbfs_digest": "a" * 64,
+    } | over
+    section, problems = report.inputs_section(row)
+    assert section == "unverified"
+    assert len(problems) == 1 and expect in problems[0], problems

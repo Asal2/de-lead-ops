@@ -18,7 +18,7 @@ from typing import Any
 import duckdb
 import pytest
 
-from citibike_flow import report
+from citibike_flow import fingerprint, report
 from tests.conftest import write_trip_zip
 from tests.integration import test_mart_flow as mart
 from tests.integration.test_dbt_flow import DBT, _build, _rewrite_report
@@ -106,6 +106,20 @@ def test_status_exact_and_rebuild_byte_identical(
         "mart_station_hourly_flow": 24,
         "mart_station_imbalance_monthly": 9,
     }
+
+    inputs = s["inputs"]  # P77: the refs each month was staged from + the GBFS days
+    assert inputs["gbfs"]["days"] == 1 and len(inputs["gbfs"]["digest"]) == 64
+    assert sorted(inputs["months"]) == ["2019-11", "2025-11"]
+    for month, key in mart.MONTHS.items():
+        assert inputs["months"][month] == [
+            {
+                "key": key,
+                "last_modified": "2025-10-02T10:00:00.000Z",
+                "size": (bucket / key).stat().st_size,
+                "yearly": False,
+            }
+        ]
+    assert inputs["fingerprint"] == fingerprint.fingerprint(inputs["months"], inputs["gbfs"])
 
     first_bytes = (tmp_path / "out/status.json").read_bytes()
     run1 = json.loads((tmp_path / "out/run.json").read_text())
@@ -259,3 +273,66 @@ def test_warehouse_from_another_build_is_not_reported(
     assert rc == 1 and s["dbt"]["ok"] and not s["ok"]
     assert s["months"] == "unverified"
     assert s["problems"] == ["warehouse not verified: it was not written by this build"]
+
+
+def test_inputs_fingerprint_follows_the_inputs_not_the_content(
+    project: Path, tmp_path: Path, bucket: Path
+) -> None:
+    # Same bytes re-uploaded (new Last-Modified): the content checksums stay, the
+    # fingerprint moves, so the manifest can tell a re-upload from a content change.
+    _stage(tmp_path, bucket)
+    ok, _ = _build(project)
+    assert ok
+    rc, first = _report(tmp_path)
+    assert rc == 0
+
+    plan = json.loads((tmp_path / "plan.json").read_text())
+    plan["months"][1]["sources"][0]["last_modified"] = "2025-12-01T08:00:00Z"
+    _rerun_stage(tmp_path, bucket, plan)
+    (tmp_path / "wh.duckdb").unlink()
+    ok, _ = _build(project)
+    assert ok
+    rc, second = _report(tmp_path, out="out2")
+    assert rc == 0, second["problems"]
+    assert second["checksums"] == first["checksums"]
+    assert second["inputs"]["fingerprint"] != first["inputs"]["fingerprint"]
+    assert second["inputs"]["months"]["2025-11"][0]["last_modified"] == "2025-12-01T08:00:00.000Z"
+
+
+def _rerun_stage(tmp_path: Path, bucket: Path, plan: dict[str, Any]) -> None:
+    from tests.integration.test_stage_flow import Bucket, _run
+
+    rc, _, _ = _run(tmp_path, plan, Bucket(bucket))
+    assert rc == 0
+    path = tmp_path / "stage_report.json"
+    doc = json.loads(path.read_text())
+    doc["months"]["2019-11"]["era"] = "legacy"  # as `_stage` marks it (M1c)
+    path.write_text(json.dumps(doc))
+
+
+def test_inputs_are_what_the_build_read(project: Path, tmp_path: Path, bucket: Path) -> None:
+    # The stage report and GBFS files change after the build: status.json still shows
+    # what dbt read (rpt_build), not what lies on disk now (P77).
+    _stage(tmp_path, bucket)
+    ok, _ = _build(project)
+    assert ok
+    rc, first = _report(tmp_path)
+    assert rc == 0
+    _rewrite_report(tmp_path, lambda r: r["months"]["2025-11"]["inputs"][0].update(size=1))
+    gbfs_day = next((tmp_path / "gbfs").iterdir())
+    shutil.copy(gbfs_day, tmp_path / "gbfs" / "dt=2024-12-31.csv.gz")
+    rc, again = _report(tmp_path, out="out2")
+    assert rc == 0
+    assert again["inputs"] == first["inputs"]
+
+    # An older GBFS day joins without moving the latest day: the fingerprint must move,
+    # since the station history (SCD2) depends on every day, not only the last (P67).
+    (tmp_path / "wh.duckdb").unlink()
+    _stage(tmp_path, bucket)
+    ok, _ = _build(project)
+    assert ok
+    rc, more = _report(tmp_path, out="out3")
+    assert rc == 0, more["problems"]
+    assert more["latest_gbfs_dt"] == first["latest_gbfs_dt"] == "2025-01-01"
+    assert more["inputs"]["gbfs"]["days"] == 2
+    assert more["inputs"]["fingerprint"] != first["inputs"]["fingerprint"]

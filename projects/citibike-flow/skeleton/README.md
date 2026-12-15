@@ -104,9 +104,12 @@ See DECISIONS P52–P58, P59–P67, P68–P71.
   the top 10 imbalanced stations, and content checksums of `fct_trips` and both marts.
   It has no timestamps, so a rebuild on the same inputs gives the same bytes
   (criterion 6). Warehouse sections read `"unverified"` unless this build wrote the
-  warehouse (`rpt_build` holds the run's dbt invocation id).
+  warehouse (`rpt_build` holds the run's dbt invocation id). `inputs` holds each month's
+  source refs (key, size, Last-Modified) and a digest of every GBFS day the build read,
+  plus their SHA-256 `fingerprint`: with the same code, the same fingerprint must give
+  the same checksums (P77).
 - `run.json`: the dbt invocation id and version and the GitHub run id.
 
 Exit codes: 0 means ok. 1 means the files were written but a check failed; each problem
 is printed as an `::error::` line. 2 means nothing was written (dbt's run files are
-missing, the window is empty, or the report hit an unexpected error). See P72–P76.
+missing, the window is empty, or the report hit an unexpected error). See P72–P77.

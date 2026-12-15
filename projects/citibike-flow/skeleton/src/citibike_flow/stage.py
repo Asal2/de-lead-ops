@@ -46,7 +46,7 @@ from urllib.parse import quote
 
 import duckdb
 
-from citibike_flow import http, log, probe
+from citibike_flow import fingerprint, http, log, probe
 from citibike_flow.checksum import content_checksum
 
 _log = log.get(__name__)
@@ -55,7 +55,9 @@ MAX_CAST_FAIL_SHARE = 0.001
 DUP_WARN_SHARE = 0.01
 MEMORY_LIMIT = "4GB"
 HOLD_DROP_SHARE = 0.05
-REPORT_VERSION = 2  # 2: per-month `era` (M2c, P6 gates current-era months only)
+# 2: per-month `era` (M2c, P6 gates current-era months only)
+# 3: per-month `inputs` = the listing refs each month was built from (M3c-prep, P77)
+REPORT_VERSION = 3
 
 CURRENT_COLUMNS = (
     "ride_id", "rideable_type", "started_at", "ended_at", "start_station_name",
@@ -274,10 +276,15 @@ def _check_plan(plan: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[s
     for m in plan["months"]:
         if not _MONTH.match(str(m["month"])):
             raise StageError(f"plan.json: bad month {m['month']!r}")
-        for s in m["sources"]:
+        for raw in m["sources"]:
+            try:  # typed + normalized here, so `"yearly": "false"` never reads as true
+                s = fingerprint.ref(raw)
+            except ValueError as e:
+                raise StageError(f"plan.json: {e}") from e
             if Path(s["key"]).name != s["key"] or not s["key"].endswith(".zip"):
                 raise StageError(f"plan.json: unexpected key {s['key']!r}")
-            refs[s["key"]] = s
+            if refs.setdefault(s["key"], s) != s:
+                raise StageError(f"plan.json: {s['key']!r} listed with different refs")
             keys.setdefault(m["month"], []).append(s["key"])
     served: dict[str, list[str]] = {}
     for key, months in plan["downloads"].items():
@@ -333,7 +340,11 @@ def stage_plan(plan: dict[str, Any], scratch: Path, out: Path, fetch: Fetch) -> 
         raise
     return {
         "schema_version": REPORT_VERSION,
-        "months": {s.month: {k: v for k, v in asdict(s).items() if k != "month"} for s in stats},
+        "months": {
+            s.month: {k: v for k, v in asdict(s).items() if k != "month"}
+            | {"inputs": [refs[k] for k in keys[s.month]]}  # keys are sorted
+            for s in stats
+        },
     }
 
 

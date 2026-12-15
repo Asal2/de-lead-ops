@@ -1,6 +1,6 @@
 -- One row per staged month from stage_report.json: the counts `stage` saw before dbt
 -- (P12). rpt_reconciliation checks dbt's row counts against them. `schema_version` is
--- tested (accepted_values [2]) so a format change fails by name, not as missing counts.
+-- tested (accepted_values [3]) so a format change fails by name, not as missing counts.
 with report as (
     select content::json as j
     from read_text('{{ var("stage_report_path") }}')

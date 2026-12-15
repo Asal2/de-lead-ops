@@ -266,7 +266,7 @@ def test_report_that_disagrees_with_staged_parquet_fails(
     _fails(project, RECON)
 
     _stage(tmp_path, bucket)  # a new report format fails by name
-    _rewrite_report(tmp_path, lambda r: r.update(schema_version=3))
+    _rewrite_report(tmp_path, lambda r: r.update(schema_version=4))
     ok, status = _build(project)
     assert not ok
     failed = {k for k, v in status.items() if v == "fail"}

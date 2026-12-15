@@ -131,6 +131,11 @@ def test_stage_reconciles_and_is_repeatable(tmp_path: Path, bucket: Path) -> Non
     assert sep["outside_month"] == 1
     assert sep["cast_failures"] == {c: 0 for c in sep["cast_failures"]}  # blank ≠ failure
     assert sep["chunks"] == ["202509-citibike-tripdata_1.csv", "202509-citibike-tripdata_2.csv"]
+    # P77: each month records the listing refs it was staged from (a yearly bundle too).
+    plan = _plan(bucket, MONTHS, YEARLY)
+    for entry in plan["months"]:
+        assert report[entry["month"]]["inputs"] == entry["sources"]
+    assert json.loads(report_path.read_text())["schema_version"] == 3
     oct19 = report["2019-10"]
     assert (oct19["file_rows"], oct19["staged_rows"], oct19["outside_month"]) == (300, 300, 0)
 
@@ -271,13 +276,17 @@ def test_blank_timestamps_fail(tmp_path: Path, bucket: Path) -> None:
     _assert_failed_clean(tmp_path, _plan(bucket, MONTHS, YEARLY), bucket, good=False)
 
 
-@pytest.mark.parametrize("defect", ["month", "key", "downloads"])
+@pytest.mark.parametrize("defect", ["month", "key", "downloads", "yearly", "last_modified"])
 def test_bad_plan_fails_before_any_fetch(tmp_path: Path, bucket: Path, defect: str) -> None:
     plan = _plan(bucket, MONTHS, YEARLY)
     if defect == "month":
         plan["months"][0]["month"] = "../../x"
     elif defect == "key":
         plan["months"][0]["sources"][0]["key"] = "../2019-citibike-tripdata.zip"
+    elif defect == "yearly":  # bool("false") is True: must be rejected, not read (P77)
+        plan["months"][0]["sources"][0]["yearly"] = "false"
+    elif defect == "last_modified":
+        plan["months"][0]["sources"][0]["last_modified"] = "2025-10-02T10:00:00"
     else:
         plan["downloads"].pop("2019-citibike-tripdata.zip")
     fetch = Bucket(bucket)
