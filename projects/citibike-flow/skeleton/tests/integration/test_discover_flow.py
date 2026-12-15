@@ -7,9 +7,18 @@ from pathlib import Path
 import pytest
 
 from citibike_flow import discover, http, probe
+from tests.conftest import station, write_gbfs_day
 
 FIX = Path(__file__).parent.parent / "fixtures"
 MONTHS = "2025-09,2025-10,2019-10"
+
+
+def _gbfs_args(tmp_path: Path) -> list[str]:
+    """One captured GBFS day and a fixed code version: the inputs besides the listing
+    (P78, P79), held constant here so only the listing decides."""
+    if not (tmp_path / "gbfs").exists():
+        write_gbfs_day(tmp_path / "gbfs", "2025-12-01", [station("5000.01")])
+    return ["--gbfs-dir", str(tmp_path / "gbfs"), "--code-version", "c0"]
 
 
 def _pages(page1: str | None = None, page2: str | None = None) -> list[str]:
@@ -45,7 +54,7 @@ def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> tuple[
     plan_path = tmp_path / "plan.json"
     rc = discover.main(
         ["--months", MONTHS, "--manifest", str(tmp_path / "manifest.json"),
-         "--out", str(plan_path), *extra]
+         "--out", str(plan_path), *_gbfs_args(tmp_path), *extra]
     )  # fmt: skip
     return rc, json.loads(plan_path.read_text()), gh_out.read_text()
 
@@ -56,7 +65,13 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, release: bool = Fa
     files = discover.s3list.classify(probe.list_bucket())
     current, _ = discover.window_sources(files, discover.parse_months(MONTHS))
     plan = discover.diff(previous, current, release_holds=release)
-    doc = {"schema_version": 1, "months": discover.manifest_months(plan)}
+    last = json.loads((tmp_path / "plan.json").read_text())  # the inputs the build read
+    doc = {
+        "schema_version": 1,
+        "months": discover.manifest_months(plan),
+        "inputs": {"gbfs": last["gbfs"]},
+        "code_version": last["code_version"],
+    }
     (tmp_path / "manifest.json").write_text(json.dumps(doc))
 
 
@@ -139,7 +154,7 @@ def test_latest_window_with_baseline(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "o"))
     rc = discover.main(
         ["--latest", "2", "--baseline", "2019-10", "--manifest", str(tmp_path / "m.json"),
-         "--first-run", "--out", str(tmp_path / "p.json")]
+         "--first-run", "--out", str(tmp_path / "p.json"), *_gbfs_args(tmp_path)]
     )  # fmt: skip
     assert rc == 0
     plan = json.loads((tmp_path / "p.json").read_text())
@@ -153,7 +168,7 @@ def test_missing_month_exits_1_and_never_says_rebuild(
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "o"))
     rc = discover.main(
         ["--months", "2025-09,2025-11", "--manifest", str(tmp_path / "m.json"), "--first-run",
-         "--out", str(tmp_path / "p.json")]
+         "--out", str(tmp_path / "p.json"), *_gbfs_args(tmp_path)]
     )  # fmt: skip
     assert rc == 1
     plan = json.loads((tmp_path / "p.json").read_text())
@@ -189,5 +204,5 @@ def test_listing_failure_partway_writes_no_rebuild_output(
     monkeypatch.setenv("GITHUB_OUTPUT", str(gh_out))
     with pytest.raises(http.FetchError):
         discover.main(["--months", MONTHS, "--manifest", str(tmp_path / "m.json"), "--first-run",
-                       "--out", str(tmp_path / "p.json")])  # fmt: skip
+                       "--out", str(tmp_path / "p.json"), *_gbfs_args(tmp_path)])  # fmt: skip
     assert not gh_out.exists() and not (tmp_path / "p.json").exists()

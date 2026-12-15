@@ -48,8 +48,10 @@ duplicates, the timestamp format, and the share of trip station ids that match G
 gbfs.yml  (daily cron + same-day retry cron that no-ops if today's file exists; keepalive)
   fetch station_information → normalize (P8) → gbfs/dt=<NY date>.csv.gz → commit to `data` branch
 
-trips.yml (daily cron; no-op unless the listing diff changes the manifest; workflow_dispatch)
+trips.yml (daily cron; no-op unless listing, bounded GBFS day set or code changed, P78/P79;
+           workflow_dispatch with first_run / release_holds / force; main only, P83)
   discover: paged S3 listing → diff vs data:manifest.json → new / unchanged / revised / vanished
+            + GBFS days up to window end + 3 observed days (P78) + code version → reasons
   if changed: for each month in window (+ 2019 baseline month), one at a time:
       download → byte count vs listing, zip CRC, chunk CSVs (P10) → DuckDB read as VARCHAR,
       TRY_CAST with counted failures, era mapping (P15) → dedupe ride_id (P12)
@@ -60,8 +62,10 @@ trips.yml (daily cron; no-op unless the listing diff changes the manifest; workf
       fct_trips: range join on (short_name, started_at) (P63), 4 quality flags (P25)
       mart_station_hourly_flow, mart_station_imbalance_monthly (+ baseline compare)
       tests: generic + singular reconciliation (P12) + matched-share (P6); contract on mart
-  publish: outputs → release `outputs` under unique names → download back + sha256 check
-      → commit manifest.json (window, sources, row counts, checksums, reconciliation) LAST (P3)
+  publish: hold check (P80) → content-addressed assets (fct per month, marts, status, run;
+      unchanged ones reused, P81) → release `outputs` → size + digest check
+      → compare-and-swap commit of manifest.json (window, sources, rows, checksums, inputs,
+      code + versions, assets) to `data` LAST (P3, P83)
   report: `citibike_flow.report` → status.json (dbt verdict for one full build, per-month
       reconciliation checks from rpt_reconciliation, top stations, content checksums,
       inputs fingerprint; written even on red runs, P72–P77) + run.json; index.html + CSV + dbt docs into the
@@ -75,7 +79,7 @@ trips.yml (daily cron; no-op unless the listing diff changes the manifest; workf
   month's rows is held for manual dispatch (P16).
 - **Time:** trip times are NY local. UTC is derived. DST hours are flagged. `dt` is the
   NY date (P13).
-- **Concurrency:** both workflows share one group with `cancel-in-progress: false`.
+- **Concurrency:** each workflow has its own group with `cancel-in-progress: false` (P84).
   Pushes to `data` rebase and retry on a non-fast-forward. `data` is never force-pushed.
 - **Secrets:** none beyond `GITHUB_TOKEN` (contents: write only in the publish job).
 - **Logging:** JSON lines with `run_id`, `step`, rows, bytes, seconds. dbt
@@ -105,8 +109,9 @@ after the measured peak disk, RAM and runtime fit (P20, P21). The manifest store
 - **M2c** `mart_station_hourly_flow` + `mart_station_imbalance_monthly` (contract, scale-free 2019 compare via nearest station, P68–P71).
 - **M2d** `status.json` + report data layer on fixtures (P72–P76).
 - **M3c-prep** inputs fingerprint (stage refs + GBFS day digest) in status.json (P77).
+- **M3b-1** publish (hold, content-addressed assets, verify, manifest last), rebuild triggers, `trips.yml` on fixtures (P78–P84).
 - **M3a** `gbfs.yml` + `data` branch + keepalive, live.
-- **M3b** `trips.yml` discover/rebuild/publish/manifest-last, live on 3 months + baseline.
+- **M3b** `trips.yml` live on 3 months + baseline; M3b-2 asset pruning.
 - **M3c** report + `status.json` + dbt docs; Pages behind the guard if enabled.
 - **M4** README, diagram, offline `make demo`, fresh-checkout verification, 12-month window.
 

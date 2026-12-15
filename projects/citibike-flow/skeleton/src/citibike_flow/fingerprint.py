@@ -24,6 +24,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from citibike_flow.discover import canonical_time
@@ -101,3 +103,56 @@ def fingerprint(months: dict[str, list[dict[str, Any]]], gbfs_part: dict[str, An
     }
     text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+# --- GBFS day selection (P78) -----------------------------------------------------------
+
+GBFS_DAYS_PAST_WINDOW = 3  # observed days read past the window end (P78)
+_GBFS_FILE = re.compile(r"^dt=(\d{4}-\d{2}-\d{2})\.csv\.gz$")
+
+
+def gbfs_day_files(gbfs_dir: Path) -> dict[date, Path]:
+    """Day files `dt=YYYY-MM-DD.csv.gz` in `gbfs_dir`, by date. Other names are ignored;
+    a name that matches but is not a real date is an error."""
+    out: dict[date, Path] = {}
+    for p in sorted(gbfs_dir.iterdir()) if gbfs_dir.is_dir() else []:
+        m = _GBFS_FILE.match(p.name)
+        if m:
+            try:
+                out[date.fromisoformat(m.group(1))] = p
+            except ValueError as e:
+                raise ValueError(f"GBFS file with a bad date: {p.name}") from e
+    return out
+
+
+def month_end(month: str) -> date:
+    y, m = map(int, month.split("-"))
+    nxt = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+    return nxt - timedelta(days=1)
+
+
+def gbfs_cutoff(days: list[date], window_end: date, k: int = GBFS_DAYS_PAST_WINDOW) -> date | None:
+    """The last GBFS day a trips build reads (P78): every day up to the window end, plus the
+    next `k` observed days after max(window end, first day - 1). Later days cannot change
+    which station version an in-window trip joins (a version that starts after the window
+    only shortens the previous one past the window; a retirement needs its first missing
+    observed day inside the window, which `k` observed days past the end settle), so the
+    input set stops growing and a scheduled run can no-op (criterion 6). With fewer than
+    `k` days past the anchor, every day is read and the set grows until it settles."""
+    if not days:
+        return None
+    ordered = sorted(days)
+    anchor = max(window_end, ordered[0] - timedelta(days=1))
+    before = [d for d in ordered if d <= anchor]
+    after = [d for d in ordered if d > anchor][:k]
+    return max(before + after)
+
+
+def gbfs_digest(files: list[tuple[date, Path]]) -> dict[str, Any]:
+    """{days, digest} exactly as dbt's `rpt_build` computes it: SHA-256 hex over
+    "YYYY-MM-DD:<sha256 of the file bytes>" lines joined by newlines, in date order."""
+    lines = []
+    for d, p in sorted(files):
+        lines.append(f"{d.isoformat()}:{hashlib.sha256(p.read_bytes()).hexdigest()}")
+    digest = hashlib.sha256("\n".join(lines).encode("ascii")).hexdigest()
+    return gbfs(len(lines), digest)

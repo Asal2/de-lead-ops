@@ -1,0 +1,236 @@
+"""M3b rules without a build: the P78 GBFS cutoff and digest, rebuild reasons (P79), the
+hold manifest (P80), asset verification against the release (P81) and the commit
+compare-and-swap."""
+
+import hashlib
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from citibike_flow import discover, fingerprint, publish
+
+D = date.fromisoformat
+END = D("2025-11-30")
+
+
+@pytest.mark.parametrize(
+    ("days", "cutoff"),
+    [
+        ([], None),
+        # capture covers the window: all days up to the end + the next 3 observed days
+        (
+            ["2025-11-01", "2025-11-30", "2025-12-01", "2025-12-02", "2025-12-09", "2025-12-10"],
+            "2025-12-09",
+        ),  # fmt: skip
+        # fewer than 3 days past the end yet: read them all (the set grows until it settles)
+        (["2025-11-20", "2025-12-01"], "2025-12-01"),
+        # capture started after the window (P6 floor): the first 3 captured days
+        (["2026-01-05", "2026-01-06", "2026-01-08", "2026-01-09"], "2026-01-08"),
+        # an outage right after the window: 3 *observed* days, however far apart
+        (["2025-11-29", "2025-12-20", "2026-01-15", "2026-02-01", "2026-02-02"], "2026-02-01"),
+    ],
+)
+def test_gbfs_cutoff(days: list[str], cutoff: str | None) -> None:
+    got = fingerprint.gbfs_cutoff([D(d) for d in days], END)
+    assert (got.isoformat() if got else None) == cutoff
+
+
+def test_month_end() -> None:
+    assert fingerprint.month_end("2025-12") == D("2025-12-31")
+    assert fingerprint.month_end("2024-02") == D("2024-02-29")
+
+
+def test_gbfs_digest_matches_the_rpt_build_formula(tmp_path: Path) -> None:
+    a, b = tmp_path / "dt=2025-12-02.csv.gz", tmp_path / "dt=2025-12-01.csv.gz"
+    a.write_bytes(b"two")
+    b.write_bytes(b"one")
+    got = fingerprint.gbfs_digest([(D("2025-12-02"), a), (D("2025-12-01"), b)])
+    lines = (
+        f"2025-12-01:{hashlib.sha256(b'one').hexdigest()}\n"
+        f"2025-12-02:{hashlib.sha256(b'two').hexdigest()}"
+    )
+    assert got == {"days": 2, "digest": hashlib.sha256(lines.encode()).hexdigest()}
+
+
+def test_gbfs_day_files_ignores_other_names_and_rejects_bad_dates(tmp_path: Path) -> None:
+    (tmp_path / "dt=2025-12-01.csv.gz").write_bytes(b"x")
+    (tmp_path / "README.md").write_text("x")
+    assert list(fingerprint.gbfs_day_files(tmp_path)) == [D("2025-12-01")]
+    assert fingerprint.gbfs_day_files(tmp_path / "missing") == {}
+    (tmp_path / "dt=2025-02-30.csv.gz").write_bytes(b"x")
+    with pytest.raises(ValueError, match="bad date"):
+        fingerprint.gbfs_day_files(tmp_path)
+
+
+def test_select_gbfs_uses_the_window_not_the_baseline(tmp_path: Path) -> None:
+    for d in ("2019-11-30", "2025-11-30", "2025-12-01"):
+        (tmp_path / f"dt={d}.csv.gz").write_bytes(d.encode())
+    got = discover.select_gbfs(tmp_path, ["2019-11", "2025-11"], ["2019-11"])
+    assert (got["cutoff"], got["days"]) == ("2025-12-01", 3)
+    with pytest.raises(ValueError, match="gbfs.yml must run first"):
+        discover.select_gbfs(tmp_path / "none", ["2025-11"], [])
+
+
+def _ref(month: str = "2025-11") -> discover.SourceRef:
+    return discover.SourceRef(f"{month.replace('-', '')}-citibike-tripdata.zip", 10, "x", False)
+
+
+def _plan(status: discover.Status = "unchanged") -> discover.Plan:
+    return discover.Plan([discover.MonthDiff("2025-11", status, [_ref()], [_ref()])], [])
+
+
+GBFS = {"cutoff": "2025-12-03", "days": 4, "digest": "d" * 64}
+
+
+@pytest.mark.parametrize(
+    ("prev", "code", "force", "status", "reasons"),
+    [
+        (discover.Manifest({}, {}, "d" * 64, "c1"), "c1", False, "unchanged", []),
+        (discover.Manifest({}, {}, "e" * 64, "c1"), "c1", False, "unchanged", ["gbfs"]),
+        (discover.Manifest({}, {}, "d" * 64, "c0"), "c1", False, "unchanged", ["code"]),
+        (discover.Manifest({}, {}, "d" * 64, "c1"), "c1", True, "unchanged", ["force"]),
+        (discover.Manifest({}, {}, "d" * 64, "c1"), "c1", False, "changed", ["listing"]),
+        (None, "c1", False, "new", ["listing"]),
+    ],
+)
+def test_rebuild_reasons(
+    prev: discover.Manifest | None, code: str, force: bool, status: Any, reasons: list[str]
+) -> None:
+    plan = discover.with_triggers(_plan(status), prev, GBFS, code, force)
+    assert plan.reasons == reasons and plan.rebuild == bool(reasons)
+    assert plan.to_json()["gbfs"] == GBFS and plan.to_json()["code_version"] == code
+
+
+def test_blocked_plan_never_rebuilds_even_when_forced() -> None:
+    plan = discover.Plan([discover.MonthDiff("2025-11", "held", [_ref()], [_ref()])], [])
+    plan = discover.with_triggers(plan, discover.Manifest({}, {}), GBFS, "c", force=True)
+    assert plan.reasons == ["gbfs", "code", "force"] and plan.rebuild is False
+
+
+def test_load_manifest_reads_inputs(tmp_path: Path) -> None:
+    p = tmp_path / "m.json"
+    doc: dict[str, Any] = {"schema_version": 1, "months": {}, "inputs": {"gbfs": GBFS},
+                           "code_version": "c1"}  # fmt: skip
+    p.write_text(json.dumps(doc))
+    m = discover.load_manifest(p)
+    assert m is not None and (m.gbfs_digest, m.code_version) == ("d" * 64, "c1")
+    doc["code_version"] = 3
+    p.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="code_version"):
+        discover.load_manifest(p)
+
+
+def test_holds_and_hold_manifest_keep_the_published_state() -> None:
+    prev = {
+        "schema_version": 1,
+        "months": {"2025-11": {"sources": [], "staged_rows": 100, "checksum": "a"}},
+        "inputs": {"fingerprint": "f"},
+        "outputs": {"assets": {"x": {}}},
+    }
+    plan_json = {"released_holds": [], "months": []}
+    report = {"months": {"2025-11": {"staged_rows": 94, "checksum": "b"},
+                         "2025-12": {"staged_rows": 5, "checksum": "c"}}}  # fmt: skip
+    assert publish.holds(plan_json, report, prev) == ["2025-11"]
+    assert publish.holds({"released_holds": ["2025-11"]}, report, prev) == []
+    report["months"]["2025-11"]["staged_rows"] = 96  # 4 %: publish
+    assert publish.holds(plan_json, report, prev) == []
+
+    plan = discover.Plan(
+        [discover.MonthDiff("2025-11", "changed", [_ref("2025-12")], [_ref()]),
+         discover.MonthDiff("2025-12", "new", [_ref("2025-12")], [])], []
+    )  # fmt: skip
+    doc = publish.hold_manifest(prev, plan, ["2025-11"])
+    assert doc["months"]["2025-11"]["held"][0]["key"] == "202512-citibike-tripdata.zip"
+    assert "2025-12" not in doc["months"]  # the new month is not marked published
+    doc["months"]["2025-11"].pop("held")
+    assert doc == prev
+
+
+def _publish_doc(tmp_path: Path, uploaded: list[str]) -> dict[str, Any]:
+    assets = {}
+    for name in ("old.parquet", *uploaded):
+        p = tmp_path / name
+        p.write_bytes(name.encode())
+        assets[name] = {"sha256": publish.sha256_file(p), "size": p.stat().st_size}
+    return {"upload": uploaded, "manifest": {"outputs": {"assets": assets}},
+            "base_manifest_sha256": None}  # fmt: skip
+
+
+def _rel(tmp_path: Path, names: list[str], digest: bool = True) -> dict[str, Any]:
+    out = []
+    for n in names:
+        p = tmp_path / n
+        a: dict[str, Any] = {"name": n, "size": p.stat().st_size, "state": "uploaded"}
+        if digest:
+            a["digest"] = "sha256:" + publish.sha256_file(p)
+        out.append(a)
+    return {"assets": out}
+
+
+def test_finalize_checks_state_sizes_and_digests(tmp_path: Path) -> None:
+    doc = _publish_doc(tmp_path, ["new.csv"])
+    before = _rel(tmp_path, ["old.parquet"])
+    after = _rel(tmp_path, ["old.parquet", "new.csv"])
+    publish.finalize(doc, before, after)
+
+    with pytest.raises(publish.PublishError, match="not in the release"):
+        publish.finalize(doc, before, _rel(tmp_path, ["new.csv"]))
+    bad = json.loads(json.dumps(after))
+    bad["assets"][1]["digest"] = "sha256:" + "0" * 64
+    with pytest.raises(publish.PublishError, match="sha256"):
+        publish.finalize(doc, before, bad)
+    bad["assets"][1]["size"] = 1
+    with pytest.raises(publish.PublishError, match="size"):
+        publish.finalize(doc, before, bad)
+    bad = json.loads(json.dumps(after))
+    bad["assets"][1]["state"] = "starter"
+    with pytest.raises(publish.PublishError, match="state starter"):
+        publish.finalize(doc, before, bad)
+    with pytest.raises(publish.PublishError, match="no sha256 digest"):
+        publish.finalize(doc, before, _rel(tmp_path, ["old.parquet", "new.csv"], digest=False))
+
+
+def test_finalize_records_an_asset_left_by_an_earlier_attempt(tmp_path: Path) -> None:
+    doc = _publish_doc(tmp_path, ["fct.parquet"])
+    left = tmp_path / "left"
+    left.mkdir()
+    (left / "fct.parquet").write_bytes(b"other bytes, same content")
+    rel = {"assets": _rel(tmp_path, ["old.parquet"])["assets"] + _rel(left, ["fct.parquet"])[
+        "assets"
+    ]}  # fmt: skip
+    publish.finalize(doc, rel, rel)
+    meta = doc["manifest"]["outputs"]["assets"]["fct.parquet"]
+    assert meta["sha256"] == publish.sha256_file(left / "fct.parquet")
+    assert meta["size"] == (left / "fct.parquet").stat().st_size
+
+
+def test_held_listing_blocks_even_when_it_equals_the_published_one() -> None:
+    prev = discover.Manifest({"2025-11": [_ref()]}, {"2025-11": [_ref()]})
+    plan = discover.diff(prev, {"2025-11": [_ref()]})
+    assert [d.status for d in plan.months] == ["held"] and plan.blocked == ["2025-11"]
+    plan = discover.diff(prev, {"2025-11": [_ref()]}, release_holds=True)
+    assert [d.status for d in plan.months] == ["unchanged"]
+
+
+def test_check_base(tmp_path: Path) -> None:
+    remote = tmp_path / "remote.json"
+    remote.write_text('{"a": 1}')
+    doc = {"base_manifest_sha256": publish.sha256_file(remote), "manifest": {"a": 2}}
+    assert publish.check_base(doc, remote) == 0
+    remote.write_text('{"a": 2}')
+    assert publish.check_base(doc, remote) == publish.EXIT_ALREADY_DONE
+    remote.write_text('{"a": 3}')
+    with pytest.raises(publish.PublishError, match="changed since prepare"):
+        publish.check_base(doc, remote)
+    with pytest.raises(publish.PublishError, match="disappeared"):
+        publish.check_base(doc, None)
+    assert publish.check_base({"base_manifest_sha256": None, "manifest": {}}, None) == 0
+
+
+def test_content_tag_names_content_not_bytes() -> None:
+    assert publish.content_tag(3, "ab") == publish.content_tag(3, "ab")
+    assert publish.content_tag(3, "ab") != publish.content_tag(4, "ab")
+    assert len(publish.content_tag(3, "ab")) == 16

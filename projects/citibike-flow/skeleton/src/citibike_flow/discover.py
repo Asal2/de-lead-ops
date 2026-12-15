@@ -19,8 +19,12 @@ Errors (exit 1, never rebuild): a window month that never had a source, a month 
 mix naming families or skip chunk numbers (P38), a listing with no trip files while the
 manifest has months (P37), and a missing manifest without `--first-run` (P39).
 
-`--first-run` and `--release-holds` are workflow_dispatch inputs only; the scheduled run
-never passes them (P39, P43).
+A rebuild also runs when the GBFS days the build reads changed (P67, bounded by the P78
+cutoff), when the code version changed (P79), or on `--force` (criterion 6). `reasons` in
+plan.json says which.
+
+`--first-run`, `--release-holds` and `--force` are workflow_dispatch inputs only; the
+scheduled run never passes them (P39, P43).
 
 Publish must commit the manifest even when no outputs changed (a no-op `changed` month, or a
 hold), or the next run rebuilds the same thing again (P36).
@@ -95,6 +99,15 @@ class Plan:
     months: list[MonthDiff]
     errors: list[str]
     released: list[str] = field(default_factory=list)  # holds released by --release-holds
+    # Why a rebuild runs: listing (a month new/changed/dropped), gbfs, code, force (P79).
+    extra_reasons: list[str] = field(default_factory=list)
+    gbfs: dict[str, Any] | None = None  # {cutoff, days, digest} of the days read (P78)
+    code_version: str | None = None
+
+    @property
+    def reasons(self) -> list[str]:
+        listing = ["listing"] if any(d.status in REBUILD for d in self.months) else []
+        return listing + [r for r in self.extra_reasons if r != "listing"]
 
     @property
     def blocked(self) -> list[str]:
@@ -104,9 +117,7 @@ class Plan:
 
     @property
     def rebuild(self) -> bool:
-        return (
-            not self.errors and not self.blocked and any(d.status in REBUILD for d in self.months)
-        )
+        return not self.errors and not self.blocked and bool(self.reasons)
 
     def downloads(self) -> dict[str, list[str]]:
         """Each source key once, with the months it serves, so a yearly bundle is fetched
@@ -120,6 +131,9 @@ class Plan:
     def to_json(self) -> dict[str, Any]:
         return {
             "rebuild": self.rebuild,
+            "reasons": self.reasons,
+            "gbfs": self.gbfs,
+            "code_version": self.code_version,
             "errors": self.errors,
             "blocked": self.blocked,
             "released_holds": self.released,  # publish skips the P16 hold for these (P43)
@@ -141,6 +155,8 @@ class Plan:
 class Manifest:
     sources: dict[str, list[SourceRef]]
     held: dict[str, list[SourceRef]]  # month → the listing a run held under P16
+    gbfs_digest: str | None = None  # inputs.gbfs.digest of the published build (P78)
+    code_version: str | None = None  # code version of the published build (P79)
 
 
 def parse_months(text: str) -> list[str]:
@@ -231,7 +247,50 @@ def load_manifest(path: Path) -> Manifest | None:
                 raise ValueError(f"manifest {path}: {m}.{name} is not a list")
             if raw or name == "sources":
                 into[m] = sorted(SourceRef.from_json(s) for s in raw)
-    return Manifest(sources, held)
+    gbfs_digest = ((doc.get("inputs") or {}).get("gbfs") or {}).get("digest")
+    code_version = doc.get("code_version")
+    for name, val in (("inputs.gbfs.digest", gbfs_digest), ("code_version", code_version)):
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"manifest {path}: {name} is not a string")
+    return Manifest(sources, held, gbfs_digest, code_version)
+
+
+def with_triggers(
+    plan: Plan,
+    previous: Manifest | None,
+    gbfs: dict[str, Any],
+    code_version: str,
+    force: bool = False,
+) -> Plan:
+    """Add the non-listing rebuild reasons (P79): the GBFS day set read by the build
+    changed (P67/P78), the code version changed, or a forced rebuild was asked for."""
+    extra = []
+    if previous is not None:
+        if previous.gbfs_digest != gbfs["digest"]:
+            extra.append("gbfs")
+        if previous.code_version != code_version:
+            extra.append("code")
+    if force:
+        extra.append("force")
+    return Plan(plan.months, plan.errors, plan.released, extra, gbfs, code_version)
+
+
+def select_gbfs(gbfs_dir: Path, months: list[str], baseline: list[str]) -> dict[str, Any]:
+    """The GBFS days a build of this window reads (P78): {cutoff, days, digest}.
+    Raises ValueError when there is no day file at all (gbfs.yml has not run yet)."""
+    from citibike_flow import fingerprint  # fingerprint imports this module
+
+    window = [m for m in months if m not in baseline] or months
+    files = fingerprint.gbfs_day_files(gbfs_dir)
+    cutoff = fingerprint.gbfs_cutoff(list(files), fingerprint.month_end(max(window)))
+    if cutoff is None:
+        raise ValueError(f"no GBFS day file in {gbfs_dir}; gbfs.yml must run first")
+    chosen = sorted((d, p) for d, p in files.items() if d <= cutoff)
+    return {
+        "cutoff": cutoff.isoformat(),
+        "files": [p.name for _, p in chosen],  # the workflow copies exactly these
+        **fingerprint.gbfs_digest(chosen),
+    }
 
 
 def diff(
@@ -255,10 +314,12 @@ def diff(
                 errors.append(f"no source file for {m}")
         elif not old:
             out.append(MonthDiff(m, "new", cur, []))
+        elif cur == held.get(m):
+            # Before `unchanged`: a hold triggered by a code or GBFS rebuild records the
+            # unchanged listing, and must block too, or every run would rebuild it again.
+            out.append(MonthDiff(m, "held", cur, old))
         elif cur == old:
             out.append(MonthDiff(m, "unchanged", cur, old))
-        elif cur == held.get(m):
-            out.append(MonthDiff(m, "held", cur, old))
         else:
             out.append(MonthDiff(m, "changed", cur, old))
     if prev and current and all(not v for v in current.values()):
@@ -307,6 +368,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--manifest", type=Path, required=True, help="manifest.json from `data`")
     ap.add_argument("--first-run", action="store_true", help="allow a missing manifest")
     ap.add_argument("--release-holds", action="store_true", help="rebuild held months (P16)")
+    ap.add_argument("--force", action="store_true", help="rebuild even if nothing changed")
+    ap.add_argument("--gbfs-dir", type=Path, required=True, help="gbfs/ day files from `data`")
+    ap.add_argument("--code-version", required=True, help="hash of the code trees (P79)")
     ap.add_argument("--out", type=Path, required=True, help="where to write plan.json")
     args = ap.parse_args(argv)
     log.configure()
@@ -329,7 +393,15 @@ def main(argv: list[str] | None = None) -> int:
     months = sorted({*(explicit or latest_months(files, args.latest)), *baseline})
     current, family_errors = window_sources(files, months)
     plan = diff(previous, current, release_holds=args.release_holds)
-    plan = Plan(plan.months, family_errors + plan.errors, plan.released)
+    errors = family_errors + plan.errors
+    try:
+        gbfs = select_gbfs(args.gbfs_dir, months, baseline)
+    except ValueError as e:
+        errors.append(str(e))
+        gbfs = {"cutoff": None, "files": [], "days": 0, "digest": None}
+    plan = with_triggers(
+        Plan(plan.months, errors, plan.released), previous, gbfs, args.code_version, args.force
+    )
 
     doc = plan.to_json()
     args.out.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -346,7 +418,8 @@ def main(argv: list[str] | None = None) -> int:
         with open(gh_out, "a", encoding="utf-8") as fh:
             fh.write(f"rebuild={'true' if plan.rebuild else 'false'}\n")
     log.event(_log, "discover_done", trip_files=len(files), months=months, rebuild=plan.rebuild,
-              errors=len(plan.errors), **doc["counts"])  # fmt: skip
+              reasons=plan.reasons, gbfs_cutoff=gbfs["cutoff"], errors=len(plan.errors),
+              **doc["counts"])  # fmt: skip
     # 1 = errors, 3 = blocked (vanished/held): both turn the scheduled run red, so the
     # runner's email reports stale outputs instead of a green run hiding them (P44).
     return 1 if plan.errors else 3 if plan.blocked else 0

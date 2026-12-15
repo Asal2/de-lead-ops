@@ -113,3 +113,24 @@ See DECISIONS P52–P58, P59–P67, P68–P71.
 Exit codes: 0 means ok. 1 means the files were written but a check failed; each problem
 is printed as an `::error::` line. 2 means nothing was written (dbt's run files are
 missing, the window is empty, or the report hit an unexpected error). See P72–P77.
+
+## Daily trips workflow and publish (M3b-1)
+
+`.github/workflows/trips.yml` runs daily (and on dispatch, default branch only):
+
+1. `discover` decides whether to rebuild and says why (`reasons`): the S3 listing changed,
+   the GBFS days the build reads changed (every day up to the window end plus the next 3
+   captured days, so the set stops growing; P78), the code version changed, or `force`.
+   An unchanged run is a no-op.
+2. `stage` → `dbt build` on a fresh warehouse → `report` (status.json, also on a red build).
+3. `python -m citibike_flow.publish prepare` refuses an unverified build. A month whose
+   staged rows dropped more than 5 % is held: the previous manifest is kept, the refused
+   listing is recorded as `held`, nothing is uploaded and the run goes red until a dispatch
+   with `release_holds`. Otherwise it exports one `fct_trips` Parquet per month, both
+   marts as CSV, status.json and a run file under content-addressed names; outputs whose
+   content is unchanged reuse the asset already published. A forced rebuild on the same
+   inputs and code must reproduce every checksum (criterion 6).
+4. The new assets go to the `outputs` release (never overwritten); `publish finalize`
+   checks each listed asset's size and SHA-256 digest in the release; `publish check-base`
+   makes the commit of `manifest.json` to the `data` branch a compare-and-swap, and it is
+   the last step (P3). See P78–P84.
