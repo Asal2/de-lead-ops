@@ -45,7 +45,8 @@ duplicates, the timestamp format, and the share of trip station ids that match G
 ## 3. Architecture
 
 ```
-gbfs.yml  (daily cron + same-day retry cron that no-ops if today's file exists; keepalive)
+gbfs.yml  (cron every 3 h, no-op once today's file exists, P85; partial-feed guard P86;
+           keepalive for gbfs + trips; branch created only by dispatch, P88)
   fetch station_information → normalize (P8) → gbfs/dt=<NY date>.csv.gz → commit to `data` branch
 
 trips.yml (daily cron; no-op unless listing, bounded GBFS day set or code changed, P78/P79;

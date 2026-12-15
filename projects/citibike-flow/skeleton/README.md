@@ -55,6 +55,13 @@ leaves the previous `staged/` as it was and writes no report. For now, only the 
 capacity int), sorted, byte-reproducible. The first capture of a date wins. One bad
 station never loses the day: bad fields are written blank and counted. See P59–P60.
 
+`gbfs.yml` runs every 3 h and calls `.github/scripts/gbfs-capture.sh`: if the `data` branch
+already has today's file it does nothing; otherwise it fetches the feed (https only),
+refuses a partial feed (< 1000 stations or < 80 % of the newest day), commits the file on
+the branch tip without a worktree and pushes fast-forward only, re-reading the branch on a
+rejected push. A missing previous day turns the run red. The first run is a dispatch with
+`create_branch=true`; a lower `min_ratio_pct` accepts a real drop. See P85–P88.
+
 ## Transform (M2a–M2c)
 
 `DBT_TARGET_PATH=… CBF_STAGED_TRIPS='staged/month=*/trips.parquet'

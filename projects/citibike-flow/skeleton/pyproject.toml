@@ -32,7 +32,7 @@ target-version = "py313"
 select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S608"]
+"tests/**" = ["S101", "S105", "S603", "S607", "S608"] # tests run fixed commands (git, bash) on tmp repos
 "src/citibike_flow/checksum.py" = ["S608"]
 "src/citibike_flow/probe.py" = ["S608"]
 "src/citibike_flow/stage.py" = ["S608"]

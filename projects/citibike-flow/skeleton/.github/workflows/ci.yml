@@ -29,6 +29,8 @@ jobs:
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
           ./actionlint -color
+      - name: Shellcheck the workflow scripts (preinstalled on ubuntu-latest)
+        run: shellcheck .github/scripts/*.sh
       - run: make typecheck
       - name: Unit tests
         run: make test-unit

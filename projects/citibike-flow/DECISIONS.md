@@ -149,3 +149,14 @@ own break-it tests (9 findings). All taken except where noted.
 Deferred to M3b-2: pruning release assets no manifest references (GitHub caps a release at
 1000 assets; each rebuild adds ≥ 1). Also taken (code #9): the Report step runs on
 `!cancelled()` rather than `always()`.
+
+| # | Decision | Source | Why |
+|---|---|---|---|
+| P85 | gbfs.yml cron **every 3 h** (`23 */3 * * *`, revises P17's two daily crons); every run after the day's first capture is a ~15 s no-op that never fetches the feed. Keepalive (project 1 D71 script, `KEEPALIVE_WORKFLOW` now required) runs every gbfs run, once for gbfs.yml and once for trips.yml (`!cancelled()`). | M3a plan #1, #7; code #7 | Crons here arrive up to ~17 h late: two crons 12 h apart can both land in one NY day and skip the next, and the lost day can't be fetched later (P2). 8 runs/day on a public repo cost $0. A single "keepalive slot" is unreliable for the same reason. |
+| P86 | Partial-feed guard: a capture with fewer than `MIN_STATIONS` (1000) stations, or under `MIN_RATIO_PCT` (80) % of the newest captured day, is refused (exit 1, nothing committed) so the next cron retries. A real drop is accepted by one dispatch with a lower `min_ratio_pct`. Feed `last_updated` age goes into the commit message and step summary; > 24 h warns but still captures (P60). | plan #2; code #2 | First capture wins (P60), so a truncated feed during an upstream incident would become that day's permanent record. |
+| P87 | `.github/scripts/gbfs-capture.sh` commits with plumbing (temporary index, `commit-tree` on the shallow-fetched tip) and pushes fast-forward only; a rejected push re-reads the branch: same day captured with other bytes → keep the first; identical bytes (or our push landed despite an error) → continue; else rebuild on the new tip (3 attempts). After the push, a missing previous NY day turns the run red (exit 4) once. A failed `ls-remote` is an error, never "absent". | plan #6; code #1, #4, #5, #6, #9 | No worktree, no rebase, no force (P2). A lost day must not look like a green week. `head` after `sort` raised SIGPIPE under pipefail once the day list passed ~4 KiB (~160 days): day lists are read with `sed -n` (test with 400 days). |
+| P88 | The `data` branch is created only by a dispatch with `create_branch=true`; a scheduled run (or a retry after a rejected push) that finds no branch fails. | plan #3; code #4 | A deleted branch must not silently restart history and leave trips.yml without a manifest. |
+
+Recommended to the owner once the repo exists (the runner can't change settings): a ruleset on `refs/heads/data` that blocks deletion and non-fast-forward updates (free on public repos; plan #4).
+Deferred: a GBFS staleness check in trips.yml discover (newest `dt=` more than 2 NY days old → warn), so a dead gbfs cron shows up outside its own workflow (code #3). The curl call uses `--proto =https --proto-redir =https --max-redirs 5` (plan #5); tests alone add `file`.
+
