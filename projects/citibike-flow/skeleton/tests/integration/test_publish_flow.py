@@ -235,6 +235,7 @@ def test_row_loss_revision_is_held_then_released(pipe: Pipeline) -> None:
     pipe.build(plan)
     rc, doc = pipe.publish("2.1")
     assert rc == publish.EXIT_HOLD and doc["action"] == "hold" and doc["upload"] == []
+    assert doc["held_rows"] == {"2025-11": {"published": 13, "refused": 12}}
     m2 = _manifest(pipe)
     held = m2["months"]["2025-11"].pop("held")
     assert held[0]["last_modified"] == "2025-12-05T10:00:00.000Z"

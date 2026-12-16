@@ -134,7 +134,7 @@ jobs:
           export DO_NOT_TRACK=1
           rc=0
           dbt build --project-dir dbt --profiles-dir dbt || rc=$?
-          cp -r "$W/target" "$W/target_build" # P74: before anything else rewrites run_results
+          cp -R "$W/target" "$W/target_build" # P74: before anything else rewrites run_results
           exit "$rc"
 
       - name: Report (status.json, written even on a red build)
@@ -142,8 +142,15 @@ jobs:
         if: ${{ !cancelled() && steps.discover.outputs.rebuild == 'true' }}
         run: |
           months=$(jq -r '[.months[] | select(.sources | length > 0) | .month] | join(",")' "$W/plan.json")
+          rc=0
           python -m citibike_flow.report --warehouse "$W/wh.duckdb" \
-            --target-dir "$W/target_build" --out-dir "$W/report" --expected-months "$months"
+            --target-dir "$W/target_build" --out-dir "$W/report" --expected-months "$months" || rc=$?
+          # The checksums stay readable even when nothing is published (exit 1, or a
+          # criterion 6 mismatch in prepare): compare with manifest outputs.checksums.
+          if [ -f "$W/report/status.json" ]; then
+            jq -c '{ok, checksums}' "$W/report/status.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
 
       - name: Publish prepare
         id: prepare
@@ -244,6 +251,9 @@ jobs:
         # !cancelled(): a failed prune must not hide the hold.
         if: ${{ !cancelled() && steps.commit.outcome == 'success' && steps.prepare.outputs.rc == '3' }}
         run: |
+          # Published vs refused staged rows per month: the only record of the refused
+          # count (docs/OPERATIONS.md, "a month held").
+          jq -c '{held_rows}' "$W/publish/publish.json" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::error::months held by the row-loss rule; dispatch with release_holds after review"
           exit 3
 

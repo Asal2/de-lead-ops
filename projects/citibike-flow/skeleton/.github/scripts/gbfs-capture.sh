@@ -19,8 +19,9 @@
 #
 # MIN_RATIO_PCT can be lowered for one dispatch (input min_ratio_pct) when a drop is real.
 #
-# Exit codes: 0 captured or already captured; 1 error, nothing pushed; 4 captured, but
-# the previous NY day is missing.
+# Exit codes: 0 captured or already captured; 4 captured, but the previous NY day is
+# missing; anything else is an error and nothing was pushed (1 from the checks here, or
+# the failing command's own code under `set -e`: curl 6/22/28, git 128).
 set -euo pipefail
 
 GBFS_URL=${GBFS_URL:-https://gbfs.citibikenyc.com/gbfs/en/station_information.json}
@@ -72,7 +73,7 @@ read_remote() {
 # P88: never start a new history unless asked (also after a rejected push).
 require_branch() {
   if [ -z "$base" ] && [ "$CREATE_BRANCH" != "true" ]; then
-    echo "::error::branch $BRANCH does not exist on $REMOTE; dispatch gbfs.yml with create_branch=true to start it (P88)"
+    echo "::error::branch $BRANCH does not exist on $REMOTE; create_branch=true is for the very first run only; if the branch was lost, restore it from its last commit (docs/OPERATIONS.md) (P88)"
     exit 1
   fi
 }
@@ -179,6 +180,6 @@ oldest_dt=${oldest#gbfs/dt=}
 oldest_dt=${oldest_dt%.csv.gz}
 if [[ ! $prev_dt < $oldest_dt ]] &&
   ! git cat-file -e "$commit:gbfs/dt=$prev_dt.csv.gz" 2>/dev/null; then
-  echo "::error::dt=$prev_dt is missing from $BRANCH: that NY day was never captured (its SCD2 interval widens, P17)"
+  echo "::error::dt=$prev_dt is missing from $BRANCH: that NY day was never captured (its SCD2 interval widens, P7, P61)"
   exit 4
 fi

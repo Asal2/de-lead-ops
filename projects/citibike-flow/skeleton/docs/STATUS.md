@@ -1,8 +1,8 @@
 # Status
 
-**Next action:** M0: push this skeleton, confirm CI green, dispatch `probe.yml` with
+**Next action:** once the repo exists: follow `docs/OPERATIONS.md` → First run (push this skeleton, confirm CI green, dispatch `probe.yml` with
 `months=2025-09,2025-10,2025-11,2019-10` and record the findings (listing keys, chunk
-layout, headers, timestamp format, duplicate ride_ids, GBFS match share → P6 threshold).
+layout, headers, timestamp format, duplicate ride_ids, GBFS match share → P6 threshold), then gbfs `create_branch=true` → trips `first_run=true` → trips `force=true` the same NY day. Staged work left without the repo: M1c legacy mapping (waits on the probe).
 
 | Milestone | State |
 |---|---|
@@ -18,3 +18,4 @@ layout, headers, timestamp format, duplicate ride_ids, GBFS match share → P6 t
 | M3b-1 `publish.py` (prepare/finalize/check-base: P16 hold keeps the previous manifest, content-addressed assets reused when unchanged, size + digest verification, compare-and-swap manifest commit), rebuild reasons listing/gbfs/code/force with the bounded GBFS day set, `trips.yml` (P78–P84) | built, reviewed (plan: 10 findings; code: 9; all taken) and tested locally 2026-12-15; `tests/unit/test_publish_rules.py`, `tests/integration/test_publish_flow.py` |
 | M3a `gbfs.yml` (cron every 3 h, no-op once captured), `.github/scripts/gbfs-capture.sh` (plumbing commit, fast-forward push with re-read on rejection, partial-feed guard, lost-day red, branch only via `create_branch`), keepalive for gbfs + trips, shellcheck in CI (P85–P88) | built, reviewed (plan: 8 findings, 7 taken + 1 recommended to the owner; code: 9, 8 taken + 1 deferred) and tested locally 2026-12-15 against a local bare remote; `tests/integration/test_gbfs_capture_script.py`, `tests/integration/test_keepalive_script.py`. Live run waits on the repo: first dispatch with `create_branch=true` |
 | M3b-2 `publish prune` (keep this + the replaced manifest's assets; delete nothing unless the remote manifest is this run's and complete), `release-assets.sh` / `release-delete.sh` with retries, GBFS staleness (`gbfs_stale` → red after publishing), keepalive for gbfs.yml from trips.yml (P89–P90) | built, reviewed (plan: 10 findings, 9 taken; code: 7, all taken) and tested locally 2026-12-15; `tests/unit/test_publish_rules.py`, `tests/integration/test_publish_flow.py`, `tests/integration/test_release_scripts.py`, `tests/integration/test_discover_flow.py` |
+| M3c-docs `docs/OPERATIONS.md` (first-run order, dispatch inputs, red-run playbooks for gbfs + trips), README status, hold row counts + checksums in the step summary, safe missing-branch message, doc-sync test (P91) | built, reviewed (26 findings, all taken) and tested locally 2026-12-16; `tests/unit/test_operations_doc.py`, `tests/integration/test_publish_flow.py` |

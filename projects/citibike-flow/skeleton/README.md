@@ -5,7 +5,11 @@ files and a daily GBFS station snapshot, with a slowly changing station dimensio
 (SCD2). Python 3.13, DuckDB, dbt-core + dbt-duckdb, GitHub Actions. Design and decision
 record: `docs/DESIGN.md`, `docs/DECISIONS.md`.
 
-**Status: M2c** (skeleton, lock, CI and probe staged; discover, stage, the dbt trip models, the SCD2 station dimension and the station flow marts built on fixtures). See `docs/STATUS.md`.
+**Status: M3b-2** (built and tested on fixtures; the first live runs wait on the repo).
+Discover, stage, the dbt models and marts, the SCD2 station dimension, `status.json`,
+publish with a manifest committed last, the GBFS capture workflow and release-asset
+pruning are in place. See `docs/STATUS.md`. **Running it, first-run order and what to do
+when a run goes red: [`docs/OPERATIONS.md`](docs/OPERATIONS.md).**
 
 ## Quick start
 
@@ -141,3 +145,12 @@ missing, the window is empty, or the report hit an unexpected error). See P72–
    checks each listed asset's size and SHA-256 digest in the release; `publish check-base`
    makes the commit of `manifest.json` to the `data` branch a compare-and-swap, and it is
    the last step (P3). See P78–P84.
+
+## Pruning and GBFS staleness (M3b-2)
+
+After the manifest commit, `publish prune` deletes the `outputs` release assets that
+neither the committed manifest nor the one it replaced lists (GitHub caps a release at
+1000 assets). It deletes nothing unless the re-read `data:manifest.json` is exactly this
+run's. A GBFS day file more than 2 New York days old turns the trips run red after
+publishing, so a `gbfs.yml` that stopped running shows up. Each workflow's `keepalive`
+job re-enables the other's cron. See P89–P90 and `docs/OPERATIONS.md`.

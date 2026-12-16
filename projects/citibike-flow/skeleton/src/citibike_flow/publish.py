@@ -186,6 +186,19 @@ def holds(plan: dict[str, Any], stage_report: dict[str, Any],
     return out
 
 
+def held_rows(held: list[str], stage_report: dict[str, Any],
+              previous: dict[str, Any]) -> dict[str, dict[str, int]]:  # fmt: skip
+    """Published vs refused staged rows per held month: the only record of the refused
+    count, since the stage report dies with the runner."""
+    return {
+        m: {
+            "published": int(previous["months"][m]["staged_rows"]),
+            "refused": int(stage_report["months"][m]["staged_rows"]),
+        }
+        for m in held
+    }
+
+
 def hold_manifest(previous: dict[str, Any], plan_obj: discover.Plan,
                   held: list[str]) -> dict[str, Any]:  # fmt: skip
     """The previous manifest unchanged, plus the refused listings as `held` (P80): its
@@ -225,11 +238,17 @@ def prepare(
     if held:
         if previous is None:  # pragma: no cover - hold_decision publishes a first month
             raise PublishError("a hold without a published manifest")
+        rows = held_rows(held, stage_report, previous)
         for m in held:
-            print(f"::error::{m}: staged rows dropped > 5 %; held, outputs kept (P16)")
+            before, now = rows[m]["published"], rows[m]["refused"]
+            print(
+                f"::error::{m}: staged rows {before} -> {now} "
+                f"({(now - before) / before:+.1%}, more than -5 %); held, outputs kept (P16)"
+            )
         doc: dict[str, Any] = {
             "action": "hold",
             "held": held,
+            "held_rows": rows,  # what the operator compares before release_holds
             "base_manifest_sha256": base_sha,
             "base_assets": sorted(prev_assets),  # prune's grace generation (P89)
             "upload": [],
