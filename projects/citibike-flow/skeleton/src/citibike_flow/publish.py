@@ -1,6 +1,6 @@
 """M3b publish: verified build → release assets → manifest.json committed last (P3, P80–P84).
 
-Runs after `report` in the same job as the build (P83). Three subcommands, each a small
+Runs after `report` in the same job as the build (P83). Four subcommands, each a small
 step the workflow calls in order:
 
 - `prepare`: refuses anything but a verified build of this plan (status.ok, same window,
@@ -19,11 +19,17 @@ step the workflow calls in order:
   `digest`) as the local file. Writes manifest.json.
 - `check-base`: compare-and-swap before the commit to `data`: the remote manifest must
   still be the one `prepare` read (exit 0), or already be this run's (exit 10: done).
+- `prune` (P89): after the commit, lists the release assets neither the committed manifest
+  nor the one it replaced references, for the workflow to delete (GitHub caps a release at
+  1000 assets). One generation of grace: a reader that fetched the previous manifest a
+  moment ago still finds its assets. A hold commits a manifest too, so it counts as a
+  generation (its assets equal the previous manifest's).
 
 Asset names never repeat with different content (P81): Parquet bytes are not
 deterministic (P11), so data assets are named by their *content* checksum, and a
 same-named asset left by an earlier failed attempt is accepted as is. Nothing is ever
-deleted or overwritten (`--clobber` is never used).
+overwritten (`--clobber` is never used); only `prune` deletes, and only assets two
+manifests no longer reference. The `outputs` release belongs to trips.yml alone.
 """
 
 from __future__ import annotations
@@ -50,6 +56,9 @@ logger = log.get("citibike_flow.publish")
 MARTS = tuple(r for r in CHECKSUM_RELATIONS if r != "fct_trips")
 EXIT_HOLD = 3
 EXIT_ALREADY_DONE = 10
+# Steady state is two generations of (window months + 2 marts + status + run) assets, so
+# a release past this many means prune is not keeping up (P89).
+ASSET_WARN = 100
 
 
 class PublishError(Exception):
@@ -211,6 +220,7 @@ def prepare(
     plan_obj = _plan_obj(plan)
     base_sha = sha256_file(manifest_path) if previous is not None else None
 
+    prev_assets: dict[str, Any] = (previous or {}).get("outputs", {}).get("assets", {})
     held = holds(plan, stage_report, previous)
     if held:
         if previous is None:  # pragma: no cover - hold_decision publishes a first month
@@ -221,6 +231,7 @@ def prepare(
             "action": "hold",
             "held": held,
             "base_manifest_sha256": base_sha,
+            "base_assets": sorted(prev_assets),  # prune's grace generation (P89)
             "upload": [],
             "manifest": hold_manifest(previous, plan_obj, held),
         }
@@ -253,7 +264,6 @@ def prepare(
                     "checksums: the build is not deterministic (criterion 6)"
                 )
 
-    prev_assets: dict[str, Any] = (previous or {}).get("outputs", {}).get("assets", {})
     assets: dict[str, Any] = {}
     upload = []
     for o in outputs:
@@ -294,6 +304,7 @@ def prepare(
         "identical": identical,
         "reasons": plan.get("reasons"),
         "base_manifest_sha256": base_sha,
+        "base_assets": sorted(prev_assets),  # prune's grace generation (P89)
         "upload": upload,
         "manifest": manifest,
     }
@@ -363,6 +374,43 @@ def check_base(publish: dict[str, Any], remote: Path | None) -> int:
     raise PublishError("data:manifest.json changed since prepare; rerun the workflow")
 
 
+# --- prune -------------------------------------------------------------------------------
+
+
+def prune_plan(publish: dict[str, Any], remote: dict[str, Any],
+               release: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """The release assets to delete after this run's manifest commit (P89).
+
+    keep = the committed manifest's assets ∪ the replaced manifest's (`base_assets`, saved
+    by prepare: after the commit, the data worktree only holds the new manifest). Raises
+    PublishError, deleting nothing, unless the remote manifest is exactly this run's (so
+    `base_assets` is the generation it replaced) and every asset it lists is in the release
+    and fully uploaded. Everything else goes: superseded outputs older than one generation,
+    leftovers of failed attempts, unfinished uploads."""
+    if remote != publish["manifest"]:
+        raise PublishError("data:manifest.json is not this run's manifest; nothing pruned")
+    if "base_assets" not in publish:
+        raise PublishError("publish.json has no base_assets; nothing pruned")
+    current = set(remote["outputs"]["assets"])
+    if not current:
+        raise PublishError("the committed manifest lists no assets; nothing pruned")
+    rel = _release_assets(release)
+    broken = sorted(n for n in current if (rel.get(n) or {}).get("state") != "uploaded")
+    if broken:
+        raise PublishError(f"manifest assets missing or unfinished in the release: {broken}")
+    keep = current | set(publish["base_assets"])
+    delete = [
+        {"id": a["id"], "name": n, "state": a.get("state")}
+        for n, a in sorted(rel.items())
+        if n not in keep
+    ]
+    return {
+        "keep": sorted(keep & set(rel)),
+        "delete": delete,
+        "remaining": len(rel) - len(delete),
+    }
+
+
 # --- CLI ---------------------------------------------------------------------------------
 
 
@@ -393,6 +441,11 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check-base")
     c.add_argument("--out", type=Path, required=True)
     c.add_argument("--remote-manifest", type=Path)
+    r = sub.add_parser("prune")
+    r.add_argument("--out", type=Path, required=True, help="publish dir from prepare")
+    r.add_argument("--remote-manifest", type=Path, required=True, help="re-read after commit")
+    r.add_argument("--release", type=Path, required=True, help="paged asset list, now")
+    r.add_argument("--prune-out", type=Path, required=True, help="where to write prune.json")
     a = ap.parse_args(argv)
     log.configure()
     log.bind(step=f"publish-{a.cmd}", run_id=os.environ.get("GITHUB_RUN_ID", "local"))
@@ -422,6 +475,17 @@ def main(argv: list[str] | None = None) -> int:
             write_atomic(a.out / "publish.json", dumps(doc))
             write_atomic(a.manifest_out, dumps(doc["manifest"]))
             log.event(logger, "finalized", assets=len(doc["manifest"]["outputs"]["assets"]))
+            return 0
+        if a.cmd == "prune":
+            plan = prune_plan(doc, _load(a.remote_manifest), _load(a.release))
+            write_atomic(a.prune_out, dumps(plan))
+            names = [d["name"] for d in plan["delete"]]
+            _summary([f"prune: keep {len(plan['keep'])}, delete {len(names)}: {names}"])
+            if plan["remaining"] > ASSET_WARN:
+                print(f"::warning::release keeps {plan['remaining']} assets after prune "
+                      f"(> {ASSET_WARN}): prune is not keeping up (P89)")  # fmt: skip
+            log.event(logger, "prune_planned", keep=len(plan["keep"]), delete=names,
+                      remaining=plan["remaining"])  # fmt: skip
             return 0
         return check_base(doc, a.remote_manifest)
     except (PublishError, ValueError, KeyError, duckdb.Error) as exc:

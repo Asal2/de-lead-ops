@@ -234,3 +234,84 @@ def test_content_tag_names_content_not_bytes() -> None:
     assert publish.content_tag(3, "ab") == publish.content_tag(3, "ab")
     assert publish.content_tag(3, "ab") != publish.content_tag(4, "ab")
     assert len(publish.content_tag(3, "ab")) == 16
+
+
+def _asset(i: int, name: str, state: str = "uploaded") -> dict[str, Any]:
+    return {"id": i, "name": name, "state": state, "size": 1, "digest": "sha256:" + "0" * 64}
+
+
+def _prune_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
+    manifest = {"outputs": {"assets": {"fct-b.parquet": {}, "run-2.json": {}}}}
+    doc = {"manifest": manifest, "base_assets": ["fct-a.parquet", "run-1.json"]}
+    return doc, json.loads(json.dumps(manifest))
+
+
+def test_prune_keeps_two_generations_and_deletes_the_rest() -> None:
+    doc, remote = _prune_inputs()
+    release = {"assets": [
+        _asset(1, "fct-a.parquet"), _asset(2, "run-1.json"),  # previous generation: grace
+        _asset(3, "fct-b.parquet"), _asset(4, "run-2.json"),  # current
+        _asset(5, "run-0.json"),  # two generations old
+        _asset(6, "fct-x.parquet"),  # left by a failed attempt, never in a manifest
+        _asset(7, "fct-y.parquet", state="starter"),  # unfinished upload
+    ]}  # fmt: skip
+    plan = publish.prune_plan(doc, remote, release)
+    assert plan["keep"] == ["fct-a.parquet", "fct-b.parquet", "run-1.json", "run-2.json"]
+    assert [(d["id"], d["name"]) for d in plan["delete"]] == [
+        (6, "fct-x.parquet"), (7, "fct-y.parquet"), (5, "run-0.json"),
+    ]  # fmt: skip
+    assert plan["remaining"] == 4
+
+
+def test_prune_first_publish_has_no_grace_generation() -> None:
+    doc, remote = _prune_inputs()
+    doc["base_assets"] = []
+    release = {"assets": [_asset(3, "fct-b.parquet"), _asset(4, "run-2.json"),
+                          _asset(8, "run-1.json")]}  # fmt: skip
+    assert [d["name"] for d in publish.prune_plan(doc, remote, release)["delete"]] == ["run-1.json"]
+
+
+@pytest.mark.parametrize(
+    "breakage",
+    ["other_manifest", "no_base", "missing_asset", "unfinished_asset", "empty_manifest"],
+)
+def test_prune_deletes_nothing_when_anything_looks_wrong(breakage: str) -> None:
+    doc, remote = _prune_inputs()
+    release = {"assets": [_asset(3, "fct-b.parquet"), _asset(4, "run-2.json"),
+                          _asset(5, "run-0.json")]}  # fmt: skip
+    if breakage == "other_manifest":  # someone else's manifest: base_assets is not its base
+        remote["outputs"]["assets"]["fct-c.parquet"] = {}
+    elif breakage == "no_base":  # publish.json from before P89
+        del doc["base_assets"]
+    elif breakage == "missing_asset":
+        release["assets"] = release["assets"][1:]
+    elif breakage == "unfinished_asset":
+        release["assets"][0]["state"] = "new"
+    else:
+        doc["manifest"]["outputs"]["assets"] = {}
+        remote["outputs"]["assets"] = {}
+    with pytest.raises(publish.PublishError):
+        publish.prune_plan(doc, remote, release)
+
+
+def test_prune_cli_writes_the_plan_and_warns_when_assets_pile_up(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc, remote = _prune_inputs()
+    doc["base_assets"] = [f"old-{i}" for i in range(publish.ASSET_WARN)]
+    (tmp_path / "publish.json").write_text(json.dumps(doc))
+    (tmp_path / "remote.json").write_text(json.dumps(remote))
+    assets = [_asset(i, f"old-{i}") for i in range(publish.ASSET_WARN)]
+    assets += [_asset(900, "fct-b.parquet"), _asset(901, "run-2.json"), _asset(902, "orphan")]
+    (tmp_path / "release.json").write_text(json.dumps({"assets": assets}))
+    args = [
+        "prune", "--out", str(tmp_path), "--remote-manifest", str(tmp_path / "remote.json"),
+        "--release", str(tmp_path / "release.json"), "--prune-out", str(tmp_path / "p.json"),
+    ]  # fmt: skip
+    assert publish.main(args) == 0
+    plan = json.loads((tmp_path / "p.json").read_text())
+    assert [d["id"] for d in plan["delete"]] == [902]
+    assert "prune is not keeping up" in capsys.readouterr().out
+    remote["outputs"]["assets"]["other"] = {}
+    (tmp_path / "remote.json").write_text(json.dumps(remote))
+    assert publish.main(args) == 1  # refused: nothing to delete is written

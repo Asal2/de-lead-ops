@@ -23,6 +23,11 @@ A rebuild also runs when the GBFS days the build reads changed (P67, bounded by 
 cutoff), when the code version changed (P79), or on `--force` (criterion 6). `reasons` in
 plan.json says which.
 
+GBFS staleness (P90): when the newest captured day is more than `GBFS_STALE_DAYS` New York
+days old, discover warns and sets the `gbfs_stale` output; trips.yml fails the run after
+publishing, so a dead gbfs.yml shows up in the daily trips run. It never blocks a rebuild:
+the P78 cutoff already bounds which days a build reads.
+
 `--first-run`, `--release-holds` and `--force` are workflow_dispatch inputs only; the
 scheduled run never passes them (P39, P43).
 
@@ -39,9 +44,10 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from citibike_flow import log, probe, s3list
 
@@ -49,6 +55,8 @@ _log = log.get(__name__)
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _CHUNK = re.compile(r"^(?P<family>.+?)(?:_(?P<n>\d+))?(?P<ext>(?:\.csv)?\.zip)$")
 MANIFEST_VERSION = 1
+GBFS_STALE_DAYS = 2  # normal is 0-1; gbfs.yml itself goes red on one lost day (P87)
+NY = ZoneInfo("America/New_York")
 
 Status = Literal["new", "unchanged", "changed", "held", "vanished", "dropped"]
 _ORDER: tuple[Status, ...] = ("new", "unchanged", "changed", "held", "vanished", "dropped")
@@ -293,6 +301,21 @@ def select_gbfs(gbfs_dir: Path, months: list[str], baseline: list[str]) -> dict[
     }
 
 
+def gbfs_staleness(gbfs_dir: Path, today: date) -> tuple[date, int] | None:
+    """(newest captured day, its age in days on `today`), or None with no day file (that
+    case, and a badly named file, are already discover errors via `select_gbfs`)."""
+    from citibike_flow import fingerprint  # fingerprint imports this module
+
+    try:
+        days = fingerprint.gbfs_day_files(gbfs_dir)
+    except ValueError:
+        return None
+    if not days:
+        return None
+    newest = max(days)
+    return newest, (today - newest).days
+
+
 def diff(
     previous: Manifest | None,
     current: dict[str, list[SourceRef]],
@@ -372,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gbfs-dir", type=Path, required=True, help="gbfs/ day files from `data`")
     ap.add_argument("--code-version", required=True, help="hash of the code trees (P79)")
     ap.add_argument("--out", type=Path, required=True, help="where to write plan.json")
+    ap.add_argument("--today", type=date.fromisoformat, help="NY date for the GBFS staleness "
+                    "check (tests); default: today in New York")  # fmt: skip
     args = ap.parse_args(argv)
     log.configure()
     log.bind(step="discover", run_id=os.environ.get("GITHUB_RUN_ID", "local"))
@@ -402,6 +427,16 @@ def main(argv: list[str] | None = None) -> int:
     plan = with_triggers(
         Plan(plan.months, errors, plan.released), previous, gbfs, args.code_version, args.force
     )
+    today = args.today or datetime.now(NY).date()
+    staleness = gbfs_staleness(args.gbfs_dir, today)
+    stale = staleness is not None and staleness[1] > GBFS_STALE_DAYS
+    if staleness is not None and stale:
+        _annotate(
+            "warning",
+            f"GBFS stale: newest captured day {staleness[0]} is {staleness[1]} days old "
+            f"(> {GBFS_STALE_DAYS}); is gbfs.yml running? (P90)",
+        )
+        log.event(_log, "gbfs_stale", newest=staleness[0].isoformat(), age_days=staleness[1])
 
     doc = plan.to_json()
     args.out.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -417,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     if gh_out:
         with open(gh_out, "a", encoding="utf-8") as fh:
             fh.write(f"rebuild={'true' if plan.rebuild else 'false'}\n")
+            fh.write(f"gbfs_stale={'true' if stale else 'false'}\n")
     log.event(_log, "discover_done", trip_files=len(files), months=months, rebuild=plan.rebuild,
               reasons=plan.reasons, gbfs_cutoff=gbfs["cutoff"], errors=len(plan.errors),
               **doc["counts"])  # fmt: skip

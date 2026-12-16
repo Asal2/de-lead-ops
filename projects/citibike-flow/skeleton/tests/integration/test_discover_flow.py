@@ -18,7 +18,7 @@ def _gbfs_args(tmp_path: Path) -> list[str]:
     (P78, P79), held constant here so only the listing decides."""
     if not (tmp_path / "gbfs").exists():
         write_gbfs_day(tmp_path / "gbfs", "2025-12-01", [station("5000.01")])
-    return ["--gbfs-dir", str(tmp_path / "gbfs"), "--code-version", "c0"]
+    return ["--gbfs-dir", str(tmp_path / "gbfs"), "--code-version", "c0", "--today", "2025-12-02"]
 
 
 def _pages(page1: str | None = None, page2: str | None = None) -> list[str]:
@@ -78,7 +78,7 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, release: bool = Fa
 def test_first_run_replay_revision_vanish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _serve(monkeypatch, _pages())
     rc, plan, out = _run(tmp_path, monkeypatch, "--first-run")
-    assert (rc, out) == (0, "rebuild=true\n")
+    assert (rc, out) == (0, "rebuild=true\ngbfs_stale=false\n")
     assert plan["counts"]["new"] == 3
     assert len(calls) == 2 and "continuation-token=1ab%2FC%2Bd%3D%3D" in calls[1]
     assert plan["downloads"] == {
@@ -90,14 +90,14 @@ def test_first_run_replay_revision_vanish(tmp_path: Path, monkeypatch: pytest.Mo
 
     # Replay on the unchanged listing: nothing to do, and no --first-run needed.
     rc, plan, out = _run(tmp_path, monkeypatch)
-    assert (rc, out) == (0, "rebuild=false\n")
+    assert (rc, out) == (0, "rebuild=false\ngbfs_stale=false\n")
     assert plan["counts"]["unchanged"] == 3
 
     # October re-uploaded with a new size: only that month changes.
     page2 = (FIX / "list_page2.xml").read_text().replace("<Size>2100</Size>", "<Size>2050</Size>")
     _serve(monkeypatch, _pages(page2=page2))
     rc, plan, out = _run(tmp_path, monkeypatch)
-    assert (rc, out) == (0, "rebuild=true\n")
+    assert (rc, out) == (0, "rebuild=true\ngbfs_stale=false\n")
     assert {m["month"]: m["status"] for m in plan["months"]} == {
         "2019-10": "unchanged",
         "2025-09": "unchanged",
@@ -109,7 +109,7 @@ def test_first_run_replay_revision_vanish(tmp_path: Path, monkeypatch: pytest.Mo
     page1 = (FIX / "list_page1.xml").read_text().replace("202509-citibike-tripdata.zip", "x.txt")
     _serve(monkeypatch, _pages(page1=page1, page2=page2))
     rc, plan, out = _run(tmp_path, monkeypatch)
-    assert (rc, out) == (3, "rebuild=false\n")
+    assert (rc, out) == (3, "rebuild=false\ngbfs_stale=false\n")
     assert plan["blocked"] == ["2025-09"]
     _publish(tmp_path, monkeypatch)
     kept = json.loads((tmp_path / "manifest.json").read_text())["months"]["2025-09"]
@@ -125,7 +125,7 @@ def test_hold_survives_replay_until_released(
     # A truncated re-upload of October; publish (P16) keeps old sources and records the hold.
     page2 = (FIX / "list_page2.xml").read_text().replace("<Size>2100</Size>", "<Size>200</Size>")
     _serve(monkeypatch, _pages(page2=page2))
-    assert _run(tmp_path, monkeypatch)[2] == "rebuild=true\n"
+    assert _run(tmp_path, monkeypatch)[2] == "rebuild=true\ngbfs_stale=false\n"
     previous = discover.load_manifest(tmp_path / "manifest.json")
     current, _ = discover.window_sources(
         discover.s3list.classify(probe.list_bucket()), discover.parse_months(MONTHS)
@@ -137,10 +137,10 @@ def test_hold_survives_replay_until_released(
 
     for _ in range(2):  # the next daily runs do not rebuild the held month again
         rc, plan, out = _run(tmp_path, monkeypatch)
-        assert (rc, out) == (3, "rebuild=false\n")
+        assert (rc, out) == (3, "rebuild=false\ngbfs_stale=false\n")
         assert plan["counts"]["held"] == 1
     rc, plan, out = _run(tmp_path, monkeypatch, "--release-holds")
-    assert (rc, out) == (0, "rebuild=true\n")
+    assert (rc, out) == (0, "rebuild=true\ngbfs_stale=false\n")
     assert plan["released_holds"] == ["2025-10"]
     # Publish applies the released month (no P16 re-hold) and the hold is cleared.
     _publish(tmp_path, monkeypatch, release=True)
@@ -173,7 +173,7 @@ def test_missing_month_exits_1_and_never_says_rebuild(
     assert rc == 1
     plan = json.loads((tmp_path / "p.json").read_text())
     assert plan["errors"] == ["no source file for 2025-11"]
-    assert (tmp_path / "o").read_text() == "rebuild=false\n"
+    assert (tmp_path / "o").read_text() == "rebuild=false\ngbfs_stale=false\n"
     assert "::error::no source file for 2025-11" in capsys.readouterr().out
 
 
@@ -206,3 +206,19 @@ def test_listing_failure_partway_writes_no_rebuild_output(
         discover.main(["--months", MONTHS, "--manifest", str(tmp_path / "m.json"), "--first-run",
                        "--out", str(tmp_path / "p.json"), *_gbfs_args(tmp_path)])  # fmt: skip
     assert not gh_out.exists() and not (tmp_path / "p.json").exists()
+
+
+def test_stale_gbfs_warns_but_never_blocks_the_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """P90: newest day 2025-12-01; on 12-03 it is 2 days old (fine), on 12-04 it is 3."""
+    _serve(monkeypatch, _pages())
+    rc, plan, out = _run(tmp_path, monkeypatch, "--first-run", "--today", "2025-12-03")
+    assert (rc, out) == (0, "rebuild=true\ngbfs_stale=false\n")
+    assert "GBFS stale" not in capsys.readouterr().out
+    rc, plan, out = _run(tmp_path, monkeypatch, "--first-run", "--today", "2025-12-04")
+    assert (rc, plan["rebuild"], out) == (0, True, "rebuild=true\ngbfs_stale=true\n")
+    assert "::warning::GBFS stale: newest captured day 2025-12-01 is 3 days old" in (
+        capsys.readouterr().out
+    )
+    assert "stale" not in json.dumps(plan["gbfs"])  # clock-dependent: never in the inputs

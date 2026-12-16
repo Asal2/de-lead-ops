@@ -274,3 +274,15 @@ def test_manifest_round_trips_with_held_and_other_time_forms(tmp_path: Path) -> 
     assert got is not None
     assert got.sources == cur
     assert [s.size for s in got.held["2025-09"]] == [1]
+
+
+def test_gbfs_staleness(tmp_path: Path) -> None:
+    from datetime import date
+
+    assert discover.gbfs_staleness(tmp_path, date(2026, 1, 10)) is None
+    for dt in ("2026-01-05", "2026-01-07"):
+        (tmp_path / f"dt={dt}.csv.gz").write_bytes(b"")
+    assert discover.gbfs_staleness(tmp_path, date(2026, 1, 9)) == (date(2026, 1, 7), 2)
+    assert discover.gbfs_staleness(tmp_path, date(2026, 1, 10)) == (date(2026, 1, 7), 3)
+    (tmp_path / "dt=2026-02-30.csv.gz").write_bytes(b"")  # select_gbfs reports this one
+    assert discover.gbfs_staleness(tmp_path, date(2026, 1, 10)) is None

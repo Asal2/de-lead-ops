@@ -9,6 +9,7 @@ only the run files; a row-loss revision is held with the previous manifest kept;
 tampered checksum fails the forced rebuild; Python's GBFS digest equals dbt's.
 """
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -100,7 +101,8 @@ class Pipeline:
 
     def _release_json(self, name: str) -> Path:
         assets = [
-            {"name": p.name, "size": p.stat().st_size, "state": "uploaded",
+            {"id": int(hashlib.sha256(p.name.encode()).hexdigest()[:8], 16), "name": p.name,
+             "size": p.stat().st_size, "state": "uploaded",
              "digest": "sha256:" + publish.sha256_file(p)}
             for p in sorted(self.release.iterdir())
         ]  # fmt: skip
@@ -109,7 +111,7 @@ class Pipeline:
         return out
 
     def publish(self, run_tag: str) -> tuple[int, dict[str, Any]]:
-        """prepare → upload (never overwrite) → finalize → check-base → commit."""
+        """prepare → upload (never overwrite) → finalize → check-base → commit → prune."""
         pub = self.tmp / "publish"
         rc = publish.main(
             ["prepare", "--plan", str(self.tmp / "plan.json"),
@@ -140,7 +142,19 @@ class Pipeline:
         shutil.copy(new_manifest, remote)
         # A retried commit step sees its own manifest and stops (exit 10).
         assert publish.main(args[:3] + ["--remote-manifest", str(remote)]) == 10
+        # Prune (P89) against the re-read remote manifest and the release as it is now.
+        now = self._release_json("now.json")
+        assert publish.main(
+            ["prune", "--out", str(pub), "--remote-manifest", str(remote), "--release",
+             str(now), "--prune-out", str(self.tmp / "prune.json")]
+        ) == 0  # fmt: skip
+        self.pruned = json.loads((self.tmp / "prune.json").read_text())["delete"]
+        for d in self.pruned:
+            (self.release / d["name"]).unlink()
         return rc, doc
+
+    def release_names(self) -> set[str]:
+        return {p.name for p in self.release.iterdir()}
 
 
 @pytest.fixture
@@ -200,6 +214,12 @@ def test_publish_noop_force_and_code_change(pipe: Pipeline) -> None:
     assert rc == 0 and doc["identical"] is None
     assert doc["upload"] == ["run-3.1.json"]
     assert pipe.discover(code="code-v2")[1]["rebuild"] is False
+    # P89: the release keeps this manifest's assets and the previous one's; run 1's run
+    # file is two generations old and goes, the reused data assets stay.
+    m3 = _manifest(pipe)
+    assert [d["name"] for d in pipe.pruned] == ["run-1.1.json"]
+    assert pipe.release_names() == set(m3["outputs"]["assets"]) | set(m2["outputs"]["assets"])
+    assert all((pipe.release / m["asset"]).exists() for m in m3["months"].values())
 
 
 def test_row_loss_revision_is_held_then_released(pipe: Pipeline) -> None:
@@ -219,6 +239,7 @@ def test_row_loss_revision_is_held_then_released(pipe: Pipeline) -> None:
     held = m2["months"]["2025-11"].pop("held")
     assert held[0]["last_modified"] == "2025-12-05T10:00:00.000Z"
     assert m2 == m1  # P80: everything else is the published state
+    assert pipe.pruned == [] and pipe.release_names() == set(m1["outputs"]["assets"])
 
     # The next scheduled run is blocked on the hold (exit 3, no rebuild).
     rc, plan = pipe.discover()
@@ -234,6 +255,16 @@ def test_row_loss_revision_is_held_then_released(pipe: Pipeline) -> None:
     assert m3["months"]["2025-11"]["staged_rows"] == 12 and "held" not in m3["months"]["2025-11"]
     assert any(n.startswith("fct_trips-2025-11-") for n in doc["upload"])
     assert not any(n.startswith("fct_trips-2019-11-") for n in doc["upload"])  # unchanged month
+    # The superseded 2025-11 parquet stays one generation (m2 == m1 listed it), then goes.
+    old_nov = m1["months"]["2025-11"]["asset"]
+    assert (pipe.release / old_nov).exists()
+    pipe.write_month("2025-11", mart.NOV_2025[:-1], lm="2025-12-06T10:00:00.000Z")  # same rows
+    _, plan = pipe.discover()
+    pipe.build(plan)
+    rc, doc = pipe.publish("4.1")
+    assert rc == 0 and doc["action"] == "upload"
+    assert not (pipe.release / old_nov).exists()
+    assert old_nov in [d["name"] for d in pipe.pruned]
 
 
 def test_forced_rebuild_with_other_checksums_fails(pipe: Pipeline) -> None:

@@ -3,8 +3,10 @@ name: trips
 # M3b (DESIGN §3, P78–P84): discover → (only if something changed) stage → dbt build →
 # report → publish (release assets, verified) → manifest.json committed to `data` LAST.
 # A scheduled run on an unchanged listing, GBFS day set (P78) and code version is a no-op
-# (criterion 6). One job (P83): the build needs `contents: write` only for the release
-# upload and the manifest commit, and nothing here runs code from a fork.
+# (criterion 6). One build job (P83): it needs `contents: write` only for the release
+# upload and the manifest commit, and nothing here runs code from a fork. After the commit,
+# release assets no manifest needs are pruned (P89). A second small job keeps gbfs.yml's
+# cron alive (P90).
 on:
   schedule:
     - cron: "41 9 * * *" # daily; the bucket updates monthly, so a late cron is harmless
@@ -23,8 +25,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
+permissions: {} # each job asks for what it needs
 
 # Own group (P84): sharing one with gbfs.yml could cancel a pending GBFS capture, which
 # can't be re-fetched (P2). The two touch disjoint paths of `data` and rebase on push.
@@ -45,11 +46,31 @@ defaults:
     shell: bash # -eo pipefail: a failed command inside a pipe fails the step
 
 jobs:
+  # gbfs.yml keeps trips.yml's cron alive; this keeps gbfs.yml's, so one disabled workflow
+  # can't silently take the other down with it (P90). Own job: the publishing job never
+  # gets `actions: write`.
+  keepalive:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # PUT actions/workflows/gbfs.yml/enable
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+      - run: KEEPALIVE_WORKFLOW=gbfs.yml .github/scripts/keepalive.sh
+
   trips:
     # Only main's code may publish (P83): a dispatch from another branch builds nothing.
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: write # release assets + the manifest commit to `data`
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -141,25 +162,13 @@ jobs:
       - name: Upload release assets (never overwrite)
         if: steps.prepare.outcome == 'success'
         run: |
-          # All assets, paged (the release object embeds a limited list).
-          assets() {
-            local id=$1 page=1 out
-            : > "$W/assets_pages.json"
-            while :; do
-              out=$(gh api "repos/$REPO/releases/$id/assets?per_page=100&page=$page")
-              echo "$out" >> "$W/assets_pages.json"
-              [ "$(jq length <<< "$out")" -eq 100 ] || break
-              page=$((page + 1))
-            done
-            jq -s '{assets: add}' "$W/assets_pages.json"
-          }
           if ! id=$(gh api "repos/$REPO/releases/tags/$RELEASE" --jq .id 2>/dev/null); then
             id=$(gh api -X POST "repos/$REPO/releases" -f tag_name="$RELEASE" -f name="$RELEASE" \
-              -f body="citibike-flow outputs; data/manifest.json says which assets are current." \
+              -f body="citibike-flow outputs, written only by trips.yml. data/manifest.json says which assets are current; assets neither it nor the manifest before it lists are deleted (P89). On a 404, re-read manifest.json." \
               --jq .id)
           fi
           echo "RELEASE_ID=$id" >> "$GITHUB_ENV"
-          assets "$id" > "$W/release_before.json"
+          .github/scripts/release-assets.sh "$id" > "$W/release_before.json"
           jq -r '.upload[]' "$W/publish/publish.json" > "$W/upload.txt"
           while read -r name; do
             state=$(jq -r --arg n "$name" '[.assets[] | select(.name == $n) | .state][0] // ""' \
@@ -174,7 +183,7 @@ jobs:
             fi
             gh release upload "$RELEASE" "$W/publish/assets/$name"
           done < "$W/upload.txt"
-          assets "$id" > "$W/release_after.json"
+          .github/scripts/release-assets.sh "$id" > "$W/release_after.json"
 
       - name: Verify assets and write the manifest
         if: steps.prepare.outcome == 'success'
@@ -184,6 +193,7 @@ jobs:
           --manifest-out "$W/manifest.json"
 
       - name: Commit manifest.json to data (last, compare-and-swap)
+        id: commit
         if: steps.prepare.outcome == 'success'
         run: |
           cd "$W/data"
@@ -217,8 +227,30 @@ jobs:
             sleep $((attempt * 10))
           done
 
+      - name: Prune release assets no manifest needs (P89)
+        # Only after this run's manifest is on `data`: prune re-reads it and refuses to
+        # delete anything unless it is exactly this run's manifest.
+        if: steps.commit.outcome == 'success'
+        run: |
+          git -C "$W/data" fetch --no-tags --depth 1 origin data
+          git -C "$W/data" show FETCH_HEAD:manifest.json > "$W/remote_after.json"
+          .github/scripts/release-assets.sh "$RELEASE_ID" > "$W/release_now.json"
+          python -m citibike_flow.publish prune --out "$W/publish" \
+            --remote-manifest "$W/remote_after.json" --release "$W/release_now.json" \
+            --prune-out "$W/prune.json"
+          .github/scripts/release-delete.sh "$W/prune.json"
+
       - name: Fail a held run after its manifest commit (P16, P44)
-        if: steps.prepare.outputs.rc == '3'
+        # !cancelled(): a failed prune must not hide the hold.
+        if: ${{ !cancelled() && steps.commit.outcome == 'success' && steps.prepare.outputs.rc == '3' }}
         run: |
           echo "::error::months held by the row-loss rule; dispatch with release_holds after review"
           exit 3
+
+      - name: Fail on stale GBFS, after publishing (P90)
+        # !cancelled(): also on runs that are red for another reason (a pending hold makes
+        # discover exit 3 every day), so a dead gbfs.yml is never masked.
+        if: ${{ !cancelled() && steps.discover.outputs.gbfs_stale == 'true' }}
+        run: |
+          echo "::error title=GBFS capture stale::the newest GBFS day file is too old (see the discover warning); check gbfs.yml. Trips outputs were not blocked by this."
+          exit 5
