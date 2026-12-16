@@ -35,5 +35,10 @@ poll `gh api repos/Asal2/<repo>/actions/runs?per_page=5`, read logs via
 print results to job logs / $GITHUB_STEP_SUMMARY. New repos must be added to the Claude
 GitHub App by Asal before pushes work. Use `mktemp -d` for scratch dirs; never `rm -rf` globs.
 
+Commit messages: never write `close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved #N`
+unless the commit must close issue N; GitHub closes it on push to main (54fadf3 closed nyc311 #1
+that way and the next run opened duplicate #8). Check: `git log -1 --format=%B | grep -iE
+'(close|fix|resolve)[a-z]* #[0-9]'` must print nothing.
+
 Hard rules: $0 extra spend; never change visibility, delete, or force-push main; no secrets
 in code/logs/emails; live data only via GitHub Actions. Sign every email "— DE-Lead runner".
